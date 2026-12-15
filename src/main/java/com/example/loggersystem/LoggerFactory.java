@@ -1,0 +1,42 @@
+package com.example.loggersystem;
+
+import java.util.List;
+import java.util.Objects;
+import java.util.function.Consumer;
+
+public final class LoggerFactory {
+	private static final int DEFAULT_QUEUE_CAPACITY = 1024;
+	private static final Consumer<RuntimeException> DEFAULT_ERROR_HANDLER =
+			exception -> exception.printStackTrace(System.err);
+
+	private LoggerFactory() {
+	}
+
+	public static Logger create(String name, LoggingMode mode, LogLevel minimumLevel) {
+		return create(name, mode, minimumLevel, List.of(new StdoutLogSink()));
+	}
+
+	public static Logger create(String name, LoggingMode mode, LogLevel minimumLevel, List<LogSink> sinks) {
+		return create(name, mode, minimumLevel, sinks, DEFAULT_QUEUE_CAPACITY, DEFAULT_ERROR_HANDLER);
+	}
+
+	public static Logger create(
+			String name,
+			LoggingMode mode,
+			LogLevel minimumLevel,
+			List<LogSink> sinks,
+			int queueCapacity,
+			Consumer<RuntimeException> errorHandler) {
+		Objects.requireNonNull(mode, "mode");
+		Objects.requireNonNull(errorHandler, "errorHandler");
+		if (queueCapacity < 1) {
+			throw new IllegalArgumentException("queueCapacity must be positive");
+		}
+
+		return switch (mode) {
+			case SYNCHRONOUS -> new SynchronousLogger(name, minimumLevel, sinks);
+			case ASYNCHRONOUS ->
+					new AsynchronousLogger(name, minimumLevel, sinks, queueCapacity, errorHandler);
+		};
+	}
+}

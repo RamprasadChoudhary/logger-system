@@ -16,7 +16,7 @@ class SynchronousLoggerTests {
 		var secondSink = new RecordingSink();
 
 		try (Logger logger = LoggerFactory.create(
-				"sync-test", LoggingMode.SYNCHRONOUS, LogLevel.INFO, List.of(firstSink, secondSink))) {
+				"sync-test", LogLevel.INFO, List.of(firstSink, secondSink))) {
 			logger.debug("filtered");
 			logger.info("accepted");
 

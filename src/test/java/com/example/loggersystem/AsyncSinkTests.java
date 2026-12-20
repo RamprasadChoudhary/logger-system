@@ -96,7 +96,7 @@ class AsyncSinkTests {
 	void manyLoggersShareOneWorkerThread() {
 		var delegate = new HoldingSink();
 
-		try (var manager = new LoggerManager(LoggingMode.SYNCHRONOUS, LogLevel.INFO,
+		try (var manager = new LoggerManager(LogLevel.INFO,
 				List.of(new AsyncSink(delegate, 64, OverflowPolicy.BLOCK)))) {
 			for (int i = 0; i < 30; i++) {
 				manager.getLogger("com.app.Service" + (i % 10)).info("event {}", i);

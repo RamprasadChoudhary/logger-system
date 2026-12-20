@@ -27,7 +27,7 @@ class FileLogSinkTests {
 	Path directory;
 
 	private static Logger syncLogger(LogSink sink) {
-		return LoggerFactory.create("file-test", LoggingMode.SYNCHRONOUS, LogLevel.DEBUG, List.of(sink));
+		return LoggerFactory.create("file-test", LogLevel.DEBUG, List.of(sink));
 	}
 
 	@Test
@@ -131,8 +131,8 @@ class FileLogSinkTests {
 		Path file = directory.resolve("shared.log");
 
 		try (var sink = new FileLogSink(file)) {
-			Logger orders = LoggerFactory.create("orders", LoggingMode.SYNCHRONOUS, LogLevel.INFO, List.of(sink));
-			Logger payments = LoggerFactory.create("payments", LoggingMode.SYNCHRONOUS, LogLevel.INFO, List.of(sink));
+			Logger orders = LoggerFactory.create("orders", LogLevel.INFO, List.of(sink));
+			Logger payments = LoggerFactory.create("payments", LogLevel.INFO, List.of(sink));
 
 			orders.info("order placed");
 			orders.close();
@@ -145,13 +145,13 @@ class FileLogSinkTests {
 		assertTrue(lines.get(1).endsWith("[payments] [main] payment received"), lines.get(1));
 	}
 
+	/** AsyncSink owns the file sink it wraps: closing it writes everything queued, then closes the file. */
 	@Test
-	void asyncLoggerDrainsEverythingIntoTheFileBeforeTheSinkCloses() throws IOException {
+	void anAsyncFileSinkWritesEverythingBeforeTheFileIsClosed() throws IOException {
 		Path file = directory.resolve("async.log");
 
-		try (var sink = new FileLogSink(file);
-				Logger logger = LoggerFactory.create("async-file", LoggingMode.ASYNCHRONOUS, LogLevel.INFO,
-						List.of(sink))) {
+		try (var sink = new AsyncSink(new FileLogSink(file), 64, OverflowPolicy.BLOCK);
+				Logger logger = LoggerFactory.create("async-file", LogLevel.INFO, List.of(sink))) {
 			IntStream.range(0, 200).forEach(index -> logger.info("event {}", index));
 		}
 

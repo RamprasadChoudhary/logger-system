@@ -31,7 +31,7 @@ class LoggerApiTests {
 	private final RecordingSink sink = new RecordingSink();
 
 	private Logger logger(LogLevel minimumLevel) {
-		return LoggerFactory.create("api-test", LoggingMode.SYNCHRONOUS, minimumLevel, List.of(sink));
+		return LoggerFactory.create("api-test", minimumLevel, List.of(sink));
 	}
 
 	/**

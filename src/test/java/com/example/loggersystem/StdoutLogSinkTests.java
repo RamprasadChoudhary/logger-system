@@ -15,7 +15,7 @@ class StdoutLogSinkTests {
 	private final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
 
 	private Logger loggerWritingTo(LogSink sink) {
-		return LoggerFactory.create("stdout-test", LoggingMode.SYNCHRONOUS, LogLevel.DEBUG, List.of(sink));
+		return LoggerFactory.create("stdout-test", LogLevel.DEBUG, List.of(sink));
 	}
 
 	@Test

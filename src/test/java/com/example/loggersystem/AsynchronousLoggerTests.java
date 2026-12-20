@@ -11,6 +11,11 @@ import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 
+/**
+ * Tests for the deprecated per-logger async mode. A deprecated feature keeps its tests until the
+ * day it is removed: users still depend on it. Delete this class together with LoggingMode.
+ */
+@SuppressWarnings("removal")
 class AsynchronousLoggerTests {
 
 	private static Logger asyncLogger(String name, LogSink sink) {

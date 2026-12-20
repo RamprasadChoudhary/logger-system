@@ -34,7 +34,7 @@ class LevelFilteringSinkTests {
 		var console = new RecordingSink();
 		var file = new RecordingSink();
 
-		try (Logger logger = LoggerFactory.create("app", LoggingMode.SYNCHRONOUS, LogLevel.DEBUG,
+		try (Logger logger = LoggerFactory.create("app", LogLevel.DEBUG,
 				List.of(console, new LevelFilteringSink(file, LogLevel.WARN)))) {
 			logger.debug("cache miss");
 			logger.info("order placed");

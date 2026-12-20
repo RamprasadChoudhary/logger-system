@@ -4,6 +4,10 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
 
+/**
+ * Builds standalone loggers. Most applications should use {@link LoggerManager} instead, which
+ * hands out one shared logger per name.
+ */
 public final class LoggerFactory {
 	private static final int DEFAULT_QUEUE_CAPACITY = 1024;
 	private static final Consumer<RuntimeException> DEFAULT_ERROR_HANDLER =
@@ -14,14 +18,43 @@ public final class LoggerFactory {
 	private LoggerFactory() {
 	}
 
+	/** A logger writing to the console. */
+	public static Logger create(String name, LogLevel minimumLevel) {
+		return create(name, minimumLevel, List.of(new StdoutLogSink()));
+	}
+
+	/** A logger writing to the given sinks. Wrap a sink in {@link AsyncSink} to make it asynchronous. */
+	public static Logger create(String name, LogLevel minimumLevel, List<LogSink> sinks) {
+		return createManaged(name, minimumLevel, sinks);
+	}
+
+	/** For {@link LoggerManager}: typed as {@link AbstractLogger} so the manager can change its level. */
+	static AbstractLogger createManaged(String name, LogLevel minimumLevel, List<LogSink> sinks) {
+		return new SynchronousLogger(name, minimumLevel, sinks, DEFAULT_MESSAGE_FORMATTER);
+	}
+
+	// ---- Deprecated: kept working until removal, so existing callers don't break -----------------
+
+	/** @deprecated Use {@link #create(String, LogLevel)}. */
+	@Deprecated(since = "0.0.1", forRemoval = true)
+	@SuppressWarnings("removal")
 	public static Logger create(String name, LoggingMode mode, LogLevel minimumLevel) {
 		return create(name, mode, minimumLevel, List.of(new StdoutLogSink()));
 	}
 
+	/** @deprecated Use {@link #create(String, LogLevel, List)}; wrap sinks in {@link AsyncSink} for async. */
+	@Deprecated(since = "0.0.1", forRemoval = true)
+	@SuppressWarnings("removal")
 	public static Logger create(String name, LoggingMode mode, LogLevel minimumLevel, List<LogSink> sinks) {
 		return create(name, mode, minimumLevel, sinks, DEFAULT_QUEUE_CAPACITY, DEFAULT_ERROR_HANDLER);
 	}
 
+	/**
+	 * @deprecated Use {@link #create(String, LogLevel, List)} with
+	 *             {@code new AsyncSink(sink, queueCapacity, policy, errorHandler)}.
+	 */
+	@Deprecated(since = "0.0.1", forRemoval = true)
+	@SuppressWarnings("removal")
 	public static Logger create(
 			String name,
 			LoggingMode mode,
@@ -29,18 +62,18 @@ public final class LoggerFactory {
 			List<LogSink> sinks,
 			int queueCapacity,
 			Consumer<RuntimeException> errorHandler) {
-		return build(name, mode, minimumLevel, sinks, queueCapacity, errorHandler);
+		return createManaged(name, mode, minimumLevel, sinks, queueCapacity, errorHandler);
 	}
 
-	/**
-	 * For {@link LoggerManager}: same as {@code create}, but typed as {@link AbstractLogger} so the
-	 * manager can change the logger's level later. Not public: application code never needs it.
-	 */
+	/** @deprecated Only for the deprecated {@link LoggerManager} constructor. */
+	@Deprecated(since = "0.0.1", forRemoval = true)
+	@SuppressWarnings("removal")
 	static AbstractLogger createManaged(String name, LoggingMode mode, LogLevel minimumLevel, List<LogSink> sinks) {
-		return build(name, mode, minimumLevel, sinks, DEFAULT_QUEUE_CAPACITY, DEFAULT_ERROR_HANDLER);
+		return createManaged(name, mode, minimumLevel, sinks, DEFAULT_QUEUE_CAPACITY, DEFAULT_ERROR_HANDLER);
 	}
 
-	private static AbstractLogger build(
+	@SuppressWarnings("removal")
+	private static AbstractLogger createManaged(
 			String name,
 			LoggingMode mode,
 			LogLevel minimumLevel,
@@ -54,8 +87,7 @@ public final class LoggerFactory {
 		}
 
 		return switch (mode) {
-			case SYNCHRONOUS ->
-					new SynchronousLogger(name, minimumLevel, sinks, DEFAULT_MESSAGE_FORMATTER);
+			case SYNCHRONOUS -> createManaged(name, minimumLevel, sinks);
 			case ASYNCHRONOUS -> new AsynchronousLogger(
 					name, minimumLevel, sinks, queueCapacity, errorHandler, DEFAULT_MESSAGE_FORMATTER);
 		};

@@ -30,27 +30,27 @@ class LoggerManagerTests {
 
 	private final RecordingSink sink = new RecordingSink();
 
-	private LoggerManager manager(LoggingMode mode, LogSink... sinks) {
-		return new LoggerManager(mode, LogLevel.DEBUG, List.of(sinks));
+	private LoggerManager manager(LogSink... sinks) {
+		return new LoggerManager(LogLevel.DEBUG, List.of(sinks));
 	}
 
 	@Test
 	void theSameNameAlwaysReturnsTheSameLogger() {
-		try (var manager = manager(LoggingMode.SYNCHRONOUS, sink)) {
+		try (var manager = manager(sink)) {
 			assertSame(manager.getLogger("payment"), manager.getLogger("payment"));
 		}
 	}
 
 	@Test
 	void differentNamesGetDifferentLoggers() {
-		try (var manager = manager(LoggingMode.SYNCHRONOUS, sink)) {
+		try (var manager = manager(sink)) {
 			assertNotSame(manager.getLogger("payment"), manager.getLogger("orders"));
 		}
 	}
 
 	@Test
 	void aClassIsLookedUpByItsFullyQualifiedName() {
-		try (var manager = manager(LoggingMode.SYNCHRONOUS, sink)) {
+		try (var manager = manager(sink)) {
 			Logger byClass = manager.getLogger(LoggerManagerTests.class);
 
 			assertSame(manager.getLogger("com.example.loggersystem.LoggerManagerTests"), byClass);
@@ -66,7 +66,7 @@ class LoggerManagerTests {
 		var startTogether = new CountDownLatch(1);
 		ExecutorService pool = Executors.newFixedThreadPool(threads);
 
-		try (var manager = manager(LoggingMode.ASYNCHRONOUS, sink)) {
+		try (var manager = manager(sink)) {
 			List<Future<Logger>> results = new ArrayList<>();
 			for (int i = 0; i < threads; i++) {
 				results.add(pool.submit(() -> {
@@ -88,7 +88,7 @@ class LoggerManagerTests {
 
 	@Test
 	void allLoggersWriteToTheManagersSinks() {
-		try (var manager = manager(LoggingMode.SYNCHRONOUS, sink)) {
+		try (var manager = manager(sink)) {
 			manager.getLogger("orders").info("order placed");
 			manager.getLogger("payment").info("payment received");
 		}
@@ -99,8 +99,8 @@ class LoggerManagerTests {
 	/** Isolation: two managers never share loggers, so tests (or tenants) can't affect each other. */
 	@Test
 	void separateManagersAreCompletelyIndependent() {
-		try (var first = manager(LoggingMode.SYNCHRONOUS, sink);
-				var second = manager(LoggingMode.SYNCHRONOUS, new RecordingSink())) {
+		try (var first = manager(sink);
+				var second = manager(new RecordingSink())) {
 			assertNotSame(first.getLogger("payment"), second.getLogger("payment"));
 		}
 	}
@@ -108,9 +108,9 @@ class LoggerManagerTests {
 	@Nested
 	class Shutdown {
 
-		/** Loggers first (async queues drain into open sinks), then the sinks. */
+		/** An async sink gets to write everything still queued before the sink behind it is closed. */
 		@Test
-		void closeDrainsEveryLoggerBeforeClosingTheSinks() {
+		void closeDeliversEveryQueuedEventBeforeClosingTheSinks() {
 			List<String> calls = Collections.synchronizedList(new ArrayList<>());
 			LogSink orderRecording = new LogSink() {
 				@Override
@@ -124,7 +124,7 @@ class LoggerManagerTests {
 				}
 			};
 
-			try (var manager = manager(LoggingMode.ASYNCHRONOUS, orderRecording)) {
+			try (var manager = manager(new AsyncSink(orderRecording, 16, OverflowPolicy.BLOCK))) {
 				for (int i = 0; i < 100; i++) {
 					manager.getLogger("logger-" + (i % 5)).info("event {}", i);
 				}
@@ -136,7 +136,7 @@ class LoggerManagerTests {
 
 		@Test
 		void loggersStopWorkingOnceTheManagerIsClosed() {
-			var manager = manager(LoggingMode.SYNCHRONOUS, sink);
+			var manager = manager(sink);
 			Logger logger = manager.getLogger("payment");
 			manager.close();
 
@@ -146,7 +146,7 @@ class LoggerManagerTests {
 
 		@Test
 		void closingTwiceIsHarmless() {
-			var manager = manager(LoggingMode.SYNCHRONOUS, sink);
+			var manager = manager(sink);
 			manager.close();
 
 			assertDoesNotThrow(manager::close);
@@ -177,7 +177,7 @@ class LoggerManagerTests {
 				}
 			};
 
-			var manager = manager(LoggingMode.SYNCHRONOUS, failsToClose, tracksClose);
+			var manager = manager(failsToClose, tracksClose);
 			var failure = assertThrows(IllegalStateException.class, manager::close);
 
 			assertTrue(secondClosed.get(), "the second sink was never closed");
@@ -188,6 +188,6 @@ class LoggerManagerTests {
 	@Test
 	void needsAtLeastOneSink() {
 		assertThrows(IllegalArgumentException.class,
-				() -> new LoggerManager(LoggingMode.SYNCHRONOUS, LogLevel.INFO, List.of()));
+				() -> new LoggerManager(LogLevel.INFO, List.of()));
 	}
 }

@@ -17,7 +17,7 @@ class LoggerLevelTests {
 
 	private final RecordingSink sink = new RecordingSink();
 	private final LoggerManager manager =
-			new LoggerManager(LoggingMode.SYNCHRONOUS, LogLevel.INFO, List.of(sink));
+			new LoggerManager(LogLevel.INFO, List.of(sink));
 
 	@AfterEach
 	void closeManager() {

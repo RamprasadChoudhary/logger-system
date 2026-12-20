@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 class FilteringSinkTests {
 
 	private static Logger logger(String name, LogSink sink) {
-		return LoggerFactory.create(name, LoggingMode.SYNCHRONOUS, LogLevel.DEBUG, List.of(sink));
+		return LoggerFactory.create(name, LogLevel.DEBUG, List.of(sink));
 	}
 
 	@Test

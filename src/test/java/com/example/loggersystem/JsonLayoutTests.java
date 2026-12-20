@@ -135,7 +135,7 @@ class JsonLayoutTests {
 		Path file = directory.resolve("app.json");
 
 		try (var sink = new FileLogSink(file, new JsonLayout());
-				Logger logger = LoggerFactory.create("orders", LoggingMode.SYNCHRONOUS, LogLevel.INFO,
+				Logger logger = LoggerFactory.create("orders", LogLevel.INFO,
 						List.of(sink))) {
 			logger.info("Order {} placed", 42);
 			logger.error("Order {} failed", 43, new IllegalStateException("out of stock"));

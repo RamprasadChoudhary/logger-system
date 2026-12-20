@@ -9,7 +9,8 @@ import java.util.concurrent.ConcurrentMap;
  * The registry: one {@link Logger} per name, all writing to the sinks this manager owns.
  *
  * <pre>
- * try (var manager = new LoggerManager(LoggingMode.ASYNCHRONOUS, LogLevel.INFO, sinks)) {
+ * var file = new AsyncSink(new FileLogSink(path), 8192, OverflowPolicy.DISCARD_BELOW_WARN);
+ * try (var manager = new LoggerManager(LogLevel.INFO, List.of(file))) {
  *     Logger log = manager.getLogger(PaymentService.class);   // same instance on every call
  * }
  * </pre>
@@ -32,6 +33,8 @@ import java.util.concurrent.ConcurrentMap;
  * pushed into them. Checking a level (millions of times a second) stays a single field read.
  */
 public final class LoggerManager implements AutoCloseable {
+	/** Only set by the deprecated constructor; null means plain synchronous loggers. */
+	@SuppressWarnings("removal")
 	private final LoggingMode mode;
 	private final List<LogSink> sinks;
 	private final ConcurrentMap<String, AbstractLogger> loggers = new ConcurrentHashMap<>();
@@ -42,8 +45,22 @@ public final class LoggerManager implements AutoCloseable {
 	private volatile LogLevel rootLevel;
 	private volatile boolean closed;
 
+	/** Wrap a sink in {@link AsyncSink} to keep it off the logging threads. */
+	public LoggerManager(LogLevel rootLevel, List<LogSink> sinks) {
+		this(rootLevel, sinks, null);
+	}
+
+	/** @deprecated Use {@link #LoggerManager(LogLevel, List)}; wrap sinks in {@link AsyncSink} for async. */
+	@Deprecated(since = "0.0.1", forRemoval = true)
+	@SuppressWarnings("removal")
 	public LoggerManager(LoggingMode mode, LogLevel rootLevel, List<LogSink> sinks) {
-		this.mode = Objects.requireNonNull(mode, "mode");
+		this(rootLevel, sinks, Objects.requireNonNull(mode, "mode"));
+	}
+
+	/** Shared by both public constructors; {@code mode} is null for the non-deprecated one. */
+	@SuppressWarnings("removal")
+	private LoggerManager(LogLevel rootLevel, List<LogSink> sinks, LoggingMode mode) {
+		this.mode = mode;
 		this.rootLevel = Objects.requireNonNull(rootLevel, "rootLevel");
 		this.sinks = List.copyOf(sinks);
 		if (this.sinks.isEmpty()) {
@@ -74,8 +91,12 @@ public final class LoggerManager implements AutoCloseable {
 		}
 	}
 
+	@SuppressWarnings("removal")
 	private AbstractLogger createLogger(String name) {
-		return LoggerFactory.createManaged(name, mode, effectiveLevel(name), sinks);
+		LogLevel level = effectiveLevel(name);
+		return mode == null
+				? LoggerFactory.createManaged(name, level, sinks)
+				: LoggerFactory.createManaged(name, mode, level, sinks);
 	}
 
 	/** Gives {@code name} and all its descendants this level, unless a descendant has its own. */

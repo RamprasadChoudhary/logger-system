@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
@@ -29,6 +30,15 @@ class TextLayoutTests {
 	void rendersTimestampLevelLoggerThreadAndMessage() {
 		assertEquals("2026-12-20T10:15:30Z [INFO] [app] [main] Server started",
 				layout.render(event().build()));
+	}
+
+	/** Sorted by key, so the same context always prints the same way and lines are easy to grep. */
+	@Test
+	void rendersTheContextSortedByKeyBeforeTheMessage() {
+		LogEvent withContext = event().context(Map.of("userId", "42", "requestId", "abc-123")).build();
+
+		assertEquals("2026-12-20T10:15:30Z [INFO] [app] [main] {requestId=abc-123, userId=42} Server started",
+				layout.render(withContext));
 	}
 
 	@Test

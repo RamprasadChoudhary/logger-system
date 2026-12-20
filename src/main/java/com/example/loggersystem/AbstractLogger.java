@@ -88,6 +88,8 @@ abstract class AbstractLogger implements Logger {
 				.loggerName(name)
 				.message(message)
 				.throwable(throwable)
+				// Captured now, on the caller's thread: an async worker has no context of its own.
+				.context(LogContext.current())
 				.build();
 	}
 

@@ -1,8 +1,5 @@
 package com.example.loggersystem;
 
-import java.io.PrintWriter;
-import java.io.StringWriter;
-
 /**
  * Human-readable, one line per event, followed by the full stack trace (including the
  * "Caused by:" chain) when the event carries an exception:
@@ -29,12 +26,6 @@ public final class TextLayout implements LogLayout {
 		if (throwable == null) {
 			return line;
 		}
-		return line + System.lineSeparator() + stackTraceOf(throwable);
-	}
-
-	private static String stackTraceOf(Throwable throwable) {
-		StringWriter text = new StringWriter();
-		throwable.printStackTrace(new PrintWriter(text));
-		return text.toString().stripTrailing();
+		return line + System.lineSeparator() + StackTraces.of(throwable);
 	}
 }

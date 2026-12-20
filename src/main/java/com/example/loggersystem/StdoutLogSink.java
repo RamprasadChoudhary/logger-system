@@ -31,4 +31,10 @@ public final class StdoutLogSink implements LogSink {
 		String text = layout.render(event);
 		output.println(text);
 	}
+
+	/** Flushes only. This sink didn't open the stream (often System.out), so it must not close it. */
+	@Override
+	public void close() {
+		output.flush();
+	}
 }

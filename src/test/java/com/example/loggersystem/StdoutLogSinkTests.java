@@ -1,6 +1,7 @@
 package com.example.loggersystem;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
@@ -41,6 +42,19 @@ class StdoutLogSinkTests {
 		assertTrue(output.contains("java.lang.IllegalStateException: card declined"),
 				() -> "Exception missing from: " + output);
 		assertTrue(output.contains("\tat "), () -> "Stack frames missing from: " + output);
+	}
+
+	/** The sink didn't open the stream, so closing the sink must not close it (think System.out). */
+	@Test
+	void closeFlushesButLeavesTheStreamOpen() {
+		var printStream = new PrintStream(buffer);
+		var sink = new StdoutLogSink(printStream);
+
+		sink.close();
+		printStream.print("still usable");
+
+		assertFalse(printStream.checkError(), "the sink closed a stream it did not own");
+		assertEquals("still usable", buffer.toString());
 	}
 
 	/** Strategy in action: the sink writes whatever the injected layout produces. */

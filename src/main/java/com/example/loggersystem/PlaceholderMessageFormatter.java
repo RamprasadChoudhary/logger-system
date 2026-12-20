@@ -10,6 +10,8 @@ import java.util.Objects;
  * <li>More arguments than placeholders: the extra arguments are ignored.</li>
  * <li>An argument whose {@code toString()} throws is printed as {@code [toString failed]},
  * so a broken argument can never throw into the caller's code (NFR-6).</li>
+ * <li>If the last argument is a Throwable and no {@code {}} was left for it, it becomes the
+ * event's exception (same rule as Log4j2's ParameterizedMessage).</li>
  * </ul>
  *
  * Stateless, so one instance can safely be shared across threads.
@@ -19,7 +21,7 @@ final class PlaceholderMessageFormatter implements MessageFormatter {
 	private static final String TO_STRING_FAILURE = "[toString failed]";
 
 	@Override
-	public String format(String template, Object... args) {
+	public FormattedMessage format(String template, Object... args) {
 		Objects.requireNonNull(template, "template");
 		Objects.requireNonNull(args, "args");
 
@@ -45,7 +47,15 @@ final class PlaceholderMessageFormatter implements MessageFormatter {
 			searchFrom = placeholder + PLACEHOLDER.length();
 		}
 
-		return result.toString();
+		return new FormattedMessage(result.toString(), unusedTrailingThrowable(args, argumentIndex));
+	}
+
+	/** The last argument, if it is a Throwable that no placeholder consumed; otherwise null. */
+	private static Throwable unusedTrailingThrowable(Object[] args, int usedArguments) {
+		if (usedArguments < args.length && args[args.length - 1] instanceof Throwable throwable) {
+			return throwable;
+		}
+		return null;
 	}
 
 	private static String stringify(Object argument) {

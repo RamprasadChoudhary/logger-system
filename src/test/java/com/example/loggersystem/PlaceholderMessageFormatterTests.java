@@ -1,7 +1,10 @@
 package com.example.loggersystem;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -12,55 +15,102 @@ class PlaceholderMessageFormatterTests {
 
 	private final MessageFormatter formatter = new PlaceholderMessageFormatter();
 
-	@Test
-	void formatsMultipleArguments() {
-		assertEquals("User u1 paid 500", formatter.format("User {} paid {}", "u1", 500));
+	private String text(String template, Object... args) {
+		return formatter.format(template, args).message();
 	}
 
-	@Test
-	void leavesMessageWithoutPlaceholdersUnchanged() {
-		assertEquals("no placeholders", formatter.format("no placeholders"));
+	@Nested
+	class Placeholders {
+
+		@Test
+		void formatsMultipleArguments() {
+			assertEquals("User u1 paid 500", text("User {} paid {}", "u1", 500));
+		}
+
+		@Test
+		void leavesMessageWithoutPlaceholdersUnchanged() {
+			assertEquals("no placeholders", text("no placeholders"));
+		}
+
+		@Test
+		void leavesUnmatchedPlaceholderWhenArgumentsRunOut() {
+			assertEquals("a x b {}", text("a {} b {}", "x"));
+		}
+
+		@Test
+		void ignoresExtraArguments() {
+			assertEquals("a x", text("a {}", "x", "y"));
+		}
+
+		@Test
+		void formatsNullArgumentAsNull() {
+			assertEquals("a null", text("a {}", (Object) null));
+		}
+
+		@Test
+		void usesFallbackWhenArgumentToStringThrows() {
+			Object brokenArgument = new Object() {
+				@Override
+				public String toString() {
+					throw new IllegalStateException("cannot format");
+				}
+			};
+
+			assertEquals("a [toString failed]", text("a {}", brokenArgument));
+		}
+
+		@Test
+		void replacesPlaceholdersAtStartAndEnd() {
+			assertEquals("x middle y", text("{} middle {}", "x", "y"));
+		}
+
+		@Test
+		void replacesAdjacentPlaceholders() {
+			assertEquals("xy", text("{}{}", "x", "y"));
+		}
+
+		@Test
+		void treatsLoneOrSpacedBracesAsText() {
+			assertEquals("{ } and { and }", text("{ } and { and }", "unused"));
+		}
 	}
 
-	@Test
-	void leavesUnmatchedPlaceholderWhenArgumentsRunOut() {
-		assertEquals("a x b {}", formatter.format("a {} b {}", "x"));
-	}
+	/**
+	 * Rule (same as Log4j2's ParameterizedMessage): if the LAST argument is a Throwable and
+	 * no {} was left for it, it is the event's exception, not a message argument.
+	 */
+	@Nested
+	class TrailingThrowable {
 
-	@Test
-	void ignoresExtraArguments() {
-		assertEquals("a x", formatter.format("a {}", "x", "y"));
-	}
+		private final IllegalStateException failure = new IllegalStateException("boom");
 
-	@Test
-	void formatsNullArgumentAsNull() {
-		assertEquals("a null", formatter.format("a {}", (Object) null));
-	}
+		@Test
+		void trailingThrowableWithoutPlaceholderBecomesTheThrowable() {
+			FormattedMessage result = formatter.format("Payment failed for user {}", "u1", failure);
 
-	@Test
-	void usesFallbackWhenArgumentToStringThrows() {
-		Object brokenArgument = new Object() {
-			@Override
-			public String toString() {
-				throw new IllegalStateException("cannot format");
-			}
-		};
+			assertEquals("Payment failed for user u1", result.message());
+			assertSame(failure, result.throwable());
+		}
 
-		assertEquals("a [toString failed]", formatter.format("a {}", brokenArgument));
-	}
+		@Test
+		void throwableFilledIntoAPlaceholderStaysAnArgument() {
+			FormattedMessage result = formatter.format("Failed: {}", new Object[] { failure });
 
-	@Test
-	void replacesPlaceholdersAtStartAndEnd() {
-		assertEquals("x middle y", formatter.format("{} middle {}", "x", "y"));
-	}
+			assertEquals("Failed: java.lang.IllegalStateException: boom", result.message());
+			assertNull(result.throwable());
+		}
 
-	@Test
-	void replacesAdjacentPlaceholders() {
-		assertEquals("xy", formatter.format("{}{}", "x", "y"));
-	}
+		@Test
+		void onlyTheLastArgumentIsConsidered() {
+			FormattedMessage result = formatter.format("a {}", "x", failure, "y");
 
-	@Test
-	void treatsLoneOrSpacedBracesAsText() {
-		assertEquals("{ } and { and }", formatter.format("{ } and { and }", "unused"));
+			assertEquals("a x", result.message());
+			assertNull(result.throwable());
+		}
+
+		@Test
+		void extraArgumentThatIsNotAThrowableIsJustIgnored() {
+			assertNull(formatter.format("a {}", "x", "y").throwable());
+		}
 	}
 }

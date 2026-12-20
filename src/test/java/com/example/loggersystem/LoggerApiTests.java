@@ -214,5 +214,46 @@ class LoggerApiTests {
 
 			assertTrue(sink.events().isEmpty());
 		}
+
+		@Test
+		void trailingThrowableAfterArgumentsIsLoggedAsTheException() {
+			var failure = new IllegalStateException("card declined");
+
+			try (Logger logger = logger(LogLevel.TRACE)) {
+				logger.error("Payment failed for user {}", "u1", failure);
+			}
+
+			LogEvent event = sink.single();
+			assertEquals("Payment failed for user u1", event.message());
+			assertSame(failure, event.throwable());
+		}
+
+		@Test
+		void explicitThrowableWinsOverTrailingOne() {
+			var explicit = new IllegalStateException("explicit");
+			var trailing = new IllegalArgumentException("trailing");
+
+			try (Logger logger = logger(LogLevel.TRACE)) {
+				logger.log(LogLevel.ERROR, "value {}", new Object[] { "a", trailing }, explicit);
+			}
+
+			assertSame(explicit, sink.single().throwable());
+		}
+
+		/**
+		 * Java overload resolution: with exactly one Throwable argument, error(String, Throwable)
+		 * is more specific than error(String, Object...), so the {} is NOT filled.
+		 * Documented here so nobody is surprised by it.
+		 */
+		@Test
+		void singleThrowableArgumentPicksTheThrowableOverload() {
+			try (Logger logger = logger(LogLevel.TRACE)) {
+				logger.error("Failed: {}", FAILURE);
+			}
+
+			LogEvent event = sink.single();
+			assertEquals("Failed: {}", event.message());
+			assertSame(FAILURE, event.throwable());
+		}
 	}
 }

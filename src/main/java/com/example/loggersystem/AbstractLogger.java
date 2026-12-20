@@ -34,12 +34,18 @@ abstract class AbstractLogger implements Logger {
 	@Override
 	public final void log(LogLevel level, String format, Object[] args, Throwable throwable) {
 		Objects.requireNonNull(format, "format");
-		if (shouldLog(level)) {
-			// Formatting happens here, on the caller's thread and only after the level check:
-			// disabled calls stay cheap, and the async worker receives finished, immutable text.
-			String message = args == null ? format : messageFormatter.format(format, args);
-			publish(createEvent(level, message, throwable));
+		if (!shouldLog(level)) {
+			return;
 		}
+		if (args == null) {
+			publish(createEvent(level, format, throwable));
+			return;
+		}
+		// Formatting happens here, on the caller's thread and only after the level check:
+		// disabled calls stay cheap, and the async worker receives finished, immutable text.
+		FormattedMessage formatted = messageFormatter.format(format, args);
+		Throwable effectiveThrowable = throwable != null ? throwable : formatted.throwable();
+		publish(createEvent(level, formatted.message(), effectiveThrowable));
 	}
 
 	@Override

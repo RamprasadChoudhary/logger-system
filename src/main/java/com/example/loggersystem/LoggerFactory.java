@@ -29,6 +29,24 @@ public final class LoggerFactory {
 			List<LogSink> sinks,
 			int queueCapacity,
 			Consumer<RuntimeException> errorHandler) {
+		return build(name, mode, minimumLevel, sinks, queueCapacity, errorHandler);
+	}
+
+	/**
+	 * For {@link LoggerManager}: same as {@code create}, but typed as {@link AbstractLogger} so the
+	 * manager can change the logger's level later. Not public: application code never needs it.
+	 */
+	static AbstractLogger createManaged(String name, LoggingMode mode, LogLevel minimumLevel, List<LogSink> sinks) {
+		return build(name, mode, minimumLevel, sinks, DEFAULT_QUEUE_CAPACITY, DEFAULT_ERROR_HANDLER);
+	}
+
+	private static AbstractLogger build(
+			String name,
+			LoggingMode mode,
+			LogLevel minimumLevel,
+			List<LogSink> sinks,
+			int queueCapacity,
+			Consumer<RuntimeException> errorHandler) {
 		Objects.requireNonNull(mode, "mode");
 		Objects.requireNonNull(errorHandler, "errorHandler");
 		if (queueCapacity < 1) {

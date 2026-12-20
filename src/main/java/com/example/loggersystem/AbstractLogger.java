@@ -12,7 +12,12 @@ import java.util.function.Supplier;
  */
 abstract class AbstractLogger implements Logger {
 	private final String name;
-	private final LogLevel minimumLevel;
+	/**
+	 * The effective level, already resolved through the name hierarchy by {@link LoggerManager}.
+	 * volatile: written rarely by an admin thread, read by every logging thread; volatile makes
+	 * each new value visible to all of them on their next read.
+	 */
+	private volatile LogLevel minimumLevel;
 	private final MessageFormatter messageFormatter;
 	protected final List<LogSink> sinks;
 	protected final AtomicBoolean closed = new AtomicBoolean();
@@ -60,6 +65,14 @@ abstract class AbstractLogger implements Logger {
 	public final boolean isEnabled(LogLevel level) {
 		Objects.requireNonNull(level, "level");
 		return level.isAtLeast(minimumLevel);
+	}
+
+	/**
+	 * Package-private on purpose: levels are changed through {@link LoggerManager}, which knows the
+	 * hierarchy, never by application code holding a {@link Logger}.
+	 */
+	final void setMinimumLevel(LogLevel level) {
+		this.minimumLevel = Objects.requireNonNull(level, "level");
 	}
 
 	/** The single gate every log call passes through. */

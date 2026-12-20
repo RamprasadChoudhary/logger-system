@@ -24,18 +24,27 @@ import java.util.concurrent.ConcurrentMap;
  * <p><b>Ownership.</b> The manager owns the sinks it is given (like Logback's LoggerContext).
  * {@link #close()} closes every logger first, so asynchronous ones drain into still-open sinks,
  * and then every sink.
+ *
+ * <p><b>Levels and the name hierarchy.</b> Names form a tree by their dots: {@code com.app} is the
+ * parent of {@code com.app.payment}. A logger without its own level inherits the level of its
+ * nearest ancestor that has one, and finally the root level. Levels can change at runtime.
+ * The work happens when a level CHANGES (rare): the affected loggers get their new effective level
+ * pushed into them. Checking a level (millions of times a second) stays a single field read.
  */
 public final class LoggerManager implements AutoCloseable {
 	private final LoggingMode mode;
-	private final LogLevel defaultLevel;
 	private final List<LogSink> sinks;
-	private final ConcurrentMap<String, Logger> loggers = new ConcurrentHashMap<>();
+	private final ConcurrentMap<String, AbstractLogger> loggers = new ConcurrentHashMap<>();
+	/** Levels set explicitly with setLevel, by logger name. Everything else is inherited. */
+	private final ConcurrentMap<String, LogLevel> configuredLevels = new ConcurrentHashMap<>();
+	/** Guards logger creation, level changes and closing, so they never interleave. */
 	private final Object lifecycleLock = new Object();
+	private volatile LogLevel rootLevel;
 	private volatile boolean closed;
 
-	public LoggerManager(LoggingMode mode, LogLevel defaultLevel, List<LogSink> sinks) {
+	public LoggerManager(LoggingMode mode, LogLevel rootLevel, List<LogSink> sinks) {
 		this.mode = Objects.requireNonNull(mode, "mode");
-		this.defaultLevel = Objects.requireNonNull(defaultLevel, "defaultLevel");
+		this.rootLevel = Objects.requireNonNull(rootLevel, "rootLevel");
 		this.sinks = List.copyOf(sinks);
 		if (this.sinks.isEmpty()) {
 			throw new IllegalArgumentException("At least one log sink is required");
@@ -65,8 +74,76 @@ public final class LoggerManager implements AutoCloseable {
 		}
 	}
 
-	private Logger createLogger(String name) {
-		return LoggerFactory.create(name, mode, defaultLevel, sinks);
+	private AbstractLogger createLogger(String name) {
+		return LoggerFactory.createManaged(name, mode, effectiveLevel(name), sinks);
+	}
+
+	/** Gives {@code name} and all its descendants this level, unless a descendant has its own. */
+	public void setLevel(String name, LogLevel level) {
+		requireLoggerName(name);
+		Objects.requireNonNull(level, "level");
+		synchronized (lifecycleLock) {
+			ensureOpen();
+			configuredLevels.put(name, level);
+			refreshLevels(name);
+		}
+	}
+
+	/** Removes the level set for {@code name}; it (and its descendants) inherit again. */
+	public void clearLevel(String name) {
+		requireLoggerName(name);
+		synchronized (lifecycleLock) {
+			ensureOpen();
+			configuredLevels.remove(name);
+			refreshLevels(name);
+		}
+	}
+
+	/** The level of every logger that neither has nor inherits an explicit level. */
+	public void setRootLevel(LogLevel level) {
+		Objects.requireNonNull(level, "level");
+		synchronized (lifecycleLock) {
+			ensureOpen();
+			rootLevel = level;
+			loggers.forEach((name, logger) -> logger.setMinimumLevel(effectiveLevel(name)));
+		}
+	}
+
+	/**
+	 * The level a logger with this name has (or would have): its own level if one was set,
+	 * otherwise the nearest ancestor's ("com.app.payment" → "com.app" → "com"), otherwise root.
+	 */
+	public LogLevel effectiveLevel(String name) {
+		requireLoggerName(name);
+		String current = name;
+		while (true) {
+			LogLevel configured = configuredLevels.get(current);
+			if (configured != null) {
+				return configured;
+			}
+			int lastDot = current.lastIndexOf('.');
+			if (lastDot < 0) {
+				return rootLevel;
+			}
+			current = current.substring(0, lastDot);
+		}
+	}
+
+	/** Recomputes the level of {@code name} and its descendants. Called with the lock held. */
+	private void refreshLevels(String name) {
+		String childPrefix = name + ".";
+		loggers.forEach((loggerName, logger) -> {
+			if (loggerName.equals(name) || loggerName.startsWith(childPrefix)) {
+				logger.setMinimumLevel(effectiveLevel(loggerName));
+			}
+		});
+	}
+
+	private static void requireLoggerName(String name) {
+		Objects.requireNonNull(name, "name");
+		if (name.isBlank()) {
+			throw new IllegalArgumentException("Logger name must not be blank; use setRootLevel for the root");
+		}
 	}
 
 	/**

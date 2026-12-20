@@ -152,6 +152,33 @@ class AsyncSinkTests {
 		assertEquals("disk full", reported.get(0).getMessage());
 	}
 
+	/**
+	 * Regression: a handler that rethrows the same exception made the fallback call
+	 * addSuppressed(itself), which throws, and that killed the worker thread.
+	 */
+	@Test
+	void aHandlerThatRethrowsDoesNotKillTheWorker() {
+		List<String> delivered = Collections.synchronizedList(new ArrayList<>());
+		LogSink flaky = event -> {
+			if (event.message().equals("bad")) {
+				throw new IllegalStateException("disk full");
+			}
+			delivered.add(event.message());
+		};
+
+		String stderr = SynchronousLoggerTests.captureStderr(() -> {
+			try (var sink = new AsyncSink(flaky, 8, OverflowPolicy.BLOCK, failure -> {
+				throw failure;
+			})) {
+				sink.write(event("bad"));
+				sink.write(event("after"));
+			}
+		});
+
+		assertEquals(List.of("after"), delivered);
+		assertTrue(stderr.contains("disk full"), stderr);
+	}
+
 	@Test
 	void needsAPositiveCapacity() {
 		assertThrows(IllegalArgumentException.class, () -> new AsyncSink(new HoldingSink(), 0, OverflowPolicy.BLOCK));

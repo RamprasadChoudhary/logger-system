@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.function.Consumer;
 
 /**
  * The registry: one {@link Logger} per name, all writing to the sinks this manager owns.
@@ -26,6 +27,10 @@ import java.util.concurrent.ConcurrentMap;
  * {@link #close()} closes every logger first, so asynchronous ones drain into still-open sinks,
  * and then every sink.
  *
+ * <p><b>Failures.</b> A sink that throws never reaches the caller. Every logger reports it to the
+ * manager's one error handler (by default printed to stderr, throttled) and carries on with the
+ * other sinks.
+ *
  * <p><b>Levels and the name hierarchy.</b> Names form a tree by their dots: {@code com.app} is the
  * parent of {@code com.app.payment}. A logger without its own level inherits the level of its
  * nearest ancestor that has one, and finally the root level. Levels can change at runtime.
@@ -37,6 +42,8 @@ public final class LoggerManager implements AutoCloseable {
 	@SuppressWarnings("removal")
 	private final LoggingMode mode;
 	private final List<LogSink> sinks;
+	/** Shared by all loggers, so the throttle sees every failure, not one budget per logger. */
+	private final Consumer<RuntimeException> errorHandler;
 	private final ConcurrentMap<String, AbstractLogger> loggers = new ConcurrentHashMap<>();
 	/** Levels set explicitly with setLevel, by logger name. Everything else is inherited. */
 	private final ConcurrentMap<String, LogLevel> configuredLevels = new ConcurrentHashMap<>();
@@ -45,22 +52,35 @@ public final class LoggerManager implements AutoCloseable {
 	private volatile LogLevel rootLevel;
 	private volatile boolean closed;
 
-	/** Wrap a sink in {@link AsyncSink} to keep it off the logging threads. */
+	/**
+	 * Wrap a sink in {@link AsyncSink} to keep it off the logging threads. Sink failures are printed
+	 * to stderr by a {@link ThrottledErrorHandler}.
+	 */
 	public LoggerManager(LogLevel rootLevel, List<LogSink> sinks) {
-		this(rootLevel, sinks, null);
+		this(rootLevel, sinks, new ThrottledErrorHandler(System.err));
+	}
+
+	/** Every logger of this manager reports sink failures to {@code errorHandler}. */
+	public LoggerManager(LogLevel rootLevel, List<LogSink> sinks, Consumer<RuntimeException> errorHandler) {
+		this(rootLevel, sinks, errorHandler, null);
 	}
 
 	/** @deprecated Use {@link #LoggerManager(LogLevel, List)}; wrap sinks in {@link AsyncSink} for async. */
 	@Deprecated(since = "0.0.1", forRemoval = true)
 	@SuppressWarnings("removal")
 	public LoggerManager(LoggingMode mode, LogLevel rootLevel, List<LogSink> sinks) {
-		this(rootLevel, sinks, Objects.requireNonNull(mode, "mode"));
+		this(rootLevel, sinks, new ThrottledErrorHandler(System.err), Objects.requireNonNull(mode, "mode"));
 	}
 
-	/** Shared by both public constructors; {@code mode} is null for the non-deprecated one. */
+	/** Shared by the public constructors; {@code mode} is null except for the deprecated one. */
 	@SuppressWarnings("removal")
-	private LoggerManager(LogLevel rootLevel, List<LogSink> sinks, LoggingMode mode) {
+	private LoggerManager(
+			LogLevel rootLevel,
+			List<LogSink> sinks,
+			Consumer<RuntimeException> errorHandler,
+			LoggingMode mode) {
 		this.mode = mode;
+		this.errorHandler = Objects.requireNonNull(errorHandler, "errorHandler");
 		this.rootLevel = Objects.requireNonNull(rootLevel, "rootLevel");
 		this.sinks = List.copyOf(sinks);
 		if (this.sinks.isEmpty()) {
@@ -95,8 +115,8 @@ public final class LoggerManager implements AutoCloseable {
 	private AbstractLogger createLogger(String name) {
 		LogLevel level = effectiveLevel(name);
 		return mode == null
-				? LoggerFactory.createManaged(name, level, sinks)
-				: LoggerFactory.createManaged(name, mode, level, sinks);
+				? LoggerFactory.createManaged(name, level, sinks, errorHandler)
+				: LoggerFactory.createManaged(name, mode, level, sinks, errorHandler);
 	}
 
 	/** Gives {@code name} and all its descendants this level, unless a descendant has its own. */

@@ -31,8 +31,6 @@ import java.util.function.Consumer;
  */
 public final class AsyncSink implements LogSink {
 	private static final AtomicInteger WORKER_NUMBER = new AtomicInteger();
-	private static final Consumer<RuntimeException> PRINT_TO_STDERR =
-			exception -> exception.printStackTrace(System.err);
 
 	private final LogSink delegate;
 	private final int capacity;
@@ -47,7 +45,7 @@ public final class AsyncSink implements LogSink {
 	private volatile boolean closed;
 
 	public AsyncSink(LogSink delegate, int capacity, OverflowPolicy overflowPolicy) {
-		this(delegate, capacity, overflowPolicy, PRINT_TO_STDERR);
+		this(delegate, capacity, overflowPolicy, new ThrottledErrorHandler(System.err));
 	}
 
 	public AsyncSink(
@@ -111,12 +109,7 @@ public final class AsyncSink implements LogSink {
 		try {
 			delegate.write(event);
 		} catch (RuntimeException exception) {
-			try {
-				errorHandler.accept(exception);
-			} catch (RuntimeException handlerFailure) {
-				exception.addSuppressed(handlerFailure);
-				exception.printStackTrace(System.err);
-			}
+			SinkFailures.report(errorHandler, exception);
 		}
 	}
 

@@ -96,6 +96,23 @@ class LoggerManagerTests {
 		assertEquals(List.of("order placed", "payment received"), sink.messages());
 	}
 
+	/** One error handler per manager: all its loggers report there, so throttling sees every failure. */
+	@Test
+	void everyLoggerReportsSinkFailuresToTheManagersErrorHandler() {
+		List<RuntimeException> reported = Collections.synchronizedList(new ArrayList<>());
+		LogSink failing = event -> {
+			throw new IllegalStateException("sink down");
+		};
+
+		try (var manager = new LoggerManager(LogLevel.INFO, List.of(failing, sink), reported::add)) {
+			assertDoesNotThrow(() -> manager.getLogger("orders").info("order placed"));
+			assertDoesNotThrow(() -> manager.getLogger("payment").info("payment received"));
+		}
+
+		assertEquals(2, reported.size());
+		assertEquals(List.of("order placed", "payment received"), sink.messages());
+	}
+
 	/** Isolation: two managers never share loggers, so tests (or tenants) can't affect each other. */
 	@Test
 	void separateManagersAreCompletelyIndependent() {

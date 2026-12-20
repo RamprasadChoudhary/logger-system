@@ -65,12 +65,8 @@ final class AsynchronousLogger extends AbstractLogger {
 			try {
 				sink.write(event);
 			} catch (RuntimeException exception) {
-				try {
-					errorHandler.accept(exception);
-				} catch (RuntimeException handlerException) {
-					exception.addSuppressed(handlerException);
-					exception.printStackTrace(System.err);
-				}
+				// Deprecated code still gets bug fixes until it is removed: that's the deal.
+				SinkFailures.report(errorHandler, exception);
 			}
 		}
 	}

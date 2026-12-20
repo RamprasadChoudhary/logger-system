@@ -3,8 +3,13 @@ package com.example.loggersystem;
 import java.util.List;
 
 final class SynchronousLogger extends AbstractLogger {
-	SynchronousLogger(String name, LogLevel minimumLevel, List<LogSink> sinks) {
-		super(name, minimumLevel, sinks);
+
+	SynchronousLogger(
+			String name,
+			LogLevel minimumLevel,
+			List<LogSink> sinks,
+			MessageFormatter messageFormatter) {
+		super(name, minimumLevel, sinks, messageFormatter);
 	}
 
 	@Override

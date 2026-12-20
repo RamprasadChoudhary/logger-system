@@ -8,6 +8,8 @@ public final class LoggerFactory {
 	private static final int DEFAULT_QUEUE_CAPACITY = 1024;
 	private static final Consumer<RuntimeException> DEFAULT_ERROR_HANDLER =
 			exception -> exception.printStackTrace(System.err);
+	/** Stateless, so every logger can share one instance. */
+	private static final MessageFormatter DEFAULT_MESSAGE_FORMATTER = new PlaceholderMessageFormatter();
 
 	private LoggerFactory() {
 	}
@@ -34,9 +36,10 @@ public final class LoggerFactory {
 		}
 
 		return switch (mode) {
-			case SYNCHRONOUS -> new SynchronousLogger(name, minimumLevel, sinks);
-			case ASYNCHRONOUS ->
-					new AsynchronousLogger(name, minimumLevel, sinks, queueCapacity, errorHandler);
+			case SYNCHRONOUS ->
+					new SynchronousLogger(name, minimumLevel, sinks, DEFAULT_MESSAGE_FORMATTER);
+			case ASYNCHRONOUS -> new AsynchronousLogger(
+					name, minimumLevel, sinks, queueCapacity, errorHandler, DEFAULT_MESSAGE_FORMATTER);
 		};
 	}
 }

@@ -18,8 +18,9 @@ final class AsynchronousLogger extends AbstractLogger {
 			LogLevel minimumLevel,
 			List<LogSink> sinks,
 			int queueCapacity,
-			Consumer<RuntimeException> errorHandler) {
-		super(name, minimumLevel, sinks);
+			Consumer<RuntimeException> errorHandler,
+			MessageFormatter messageFormatter) {
+		super(name, minimumLevel, sinks, messageFormatter);
 		this.queue = new ArrayBlockingQueue<>(queueCapacity);
 		this.errorHandler = errorHandler;
 		this.worker = new Thread(this::drainQueue, "logger-" + name);

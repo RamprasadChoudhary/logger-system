@@ -3,6 +3,8 @@ package com.example.loggersystem;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executor;
 
 /**
  * The MDC (Mapped Diagnostic Context): key/value pairs attached to every event logged by the
@@ -22,6 +24,9 @@ import java.util.Objects;
  * removed leaks into the next request served by that thread, which puts one user's id in another
  * user's log lines. {@code put} returns a {@link Scope}, and try-with-resources closes it even when
  * an exception is thrown. Closing restores the key's previous value, so nested scopes work.
+ *
+ * <p><b>Other threads.</b> A ThreadLocal does not follow a task into a thread pool. Use
+ * {@link #wrap(Runnable)} for one task, or {@link #wrap(Executor)} once for a whole pool.
  *
  * <p><b>Copy-on-write.</b> The map in the ThreadLocal is immutable and replaced on every change.
  * Changes are rare (a few per request); reads happen on every log call. So {@link #current()}
@@ -53,6 +58,54 @@ public final class LogContext {
 		return context == null ? Map.of() : context;
 	}
 
+	// ---- Crossing threads --------------------------------------------------------------------------
+	// A ThreadLocal stays on its thread, so a task handed to a pool would log without context.
+	// wrap() captures the context NOW (on the submitting thread) and the returned task:
+	//   1. remembers the context of the thread that runs it,
+	//   2. installs the captured one (replacing, not merging: leftovers must not mix in),
+	//   3. puts the remembered one back in a finally block.
+	// Step 3 RESTORES instead of clearing, because the "other" thread may be the caller's own
+	// (CallerRunsPolicy, a direct executor); clearing would wipe the caller's context.
+
+	/** The task, carrying the current context to whichever thread runs it. */
+	public static Runnable wrap(Runnable task) {
+		Objects.requireNonNull(task, "task");
+		Map<String, String> captured = current(); // immutable, so safe to hand to another thread
+		return () -> {
+			Map<String, String> previous = current();
+			install(captured);
+			try {
+				task.run();
+			} finally {
+				install(previous);
+			}
+		};
+	}
+
+	/** The task, carrying the current context to whichever thread runs it. */
+	public static <T> Callable<T> wrap(Callable<T> task) {
+		Objects.requireNonNull(task, "task");
+		Map<String, String> captured = current();
+		return () -> {
+			Map<String, String> previous = current();
+			install(captured);
+			try {
+				return task.call();
+			} finally {
+				install(previous);
+			}
+		};
+	}
+
+	/**
+	 * Decorator: every task given to the returned executor carries the context of the thread that
+	 * submitted it. Wrap a pool once instead of every task, e.g. for CompletableFuture.supplyAsync.
+	 */
+	public static Executor wrap(Executor executor) {
+		Objects.requireNonNull(executor, "executor");
+		return task -> executor.execute(wrap(task));
+	}
+
 	/** Builds the next immutable map. A null value removes the key. */
 	private static void replace(String key, String valueOrNull) {
 		Map<String, String> next = new HashMap<>(current());
@@ -61,11 +114,15 @@ public final class LogContext {
 		} else {
 			next.put(key, valueOrNull);
 		}
+		install(Map.copyOf(next));
+	}
 
-		if (next.isEmpty()) {
+	/** Sets this thread's context; an empty one leaves no ThreadLocal entry behind. */
+	private static void install(Map<String, String> context) {
+		if (context.isEmpty()) {
 			CURRENT.remove();
 		} else {
-			CURRENT.set(Map.copyOf(next));
+			CURRENT.set(context);
 		}
 	}
 

@@ -1,6 +1,7 @@
 package com.example.loggersystem;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -8,9 +9,14 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.AfterEach;
@@ -184,6 +190,95 @@ class LogContextTests {
 			} catch (InterruptedException exception) {
 				Thread.currentThread().interrupt();
 				throw new IllegalStateException(exception);
+			}
+		}
+	}
+
+	/** A task handed to another thread takes the context with it: captured when wrapped, restored after. */
+	@Nested
+	class AcrossThreads {
+		private final ExecutorService pool = Executors.newSingleThreadExecutor(); // one thread, reused
+
+		@AfterEach
+		void stopThePool() {
+			pool.close();
+		}
+
+		@Test
+		void aWrappedTaskLogsWithTheContextOfTheThreadThatSubmittedIt() throws Exception {
+			var sink = new RecordingSink();
+			try (Logger logger = LoggerFactory.create("orders", LogLevel.INFO, List.of(sink));
+					var scope = LogContext.put("requestId", "abc-123")) {
+				pool.submit(LogContext.wrap(() -> logger.info("sending confirmation"))).get();
+			}
+
+			LogEvent event = sink.single();
+			assertNotEquals(Thread.currentThread().getName(), event.threadName(), "ran on the pool thread");
+			assertEquals(Map.of("requestId", "abc-123"), event.context());
+		}
+
+		/** Captured on the caller's thread when wrapping, not read later on the pool thread. */
+		@Test
+		void theContextIsCapturedWhenWrappingNotWhenRunning() throws Exception {
+			Callable<Map<String, String>> task;
+			try (var scope = LogContext.put("requestId", "abc-123")) {
+				task = LogContext.wrap((Callable<Map<String, String>>) LogContext::current);
+			} // the request's scope is closed before the task even starts
+
+			assertEquals(Map.of("requestId", "abc-123"), pool.submit(task).get());
+		}
+
+		@Test
+		void afterAWrappedTaskThePoolThreadIsCleanAgainEvenIfTheTaskFailed() throws Exception {
+			try (var scope = LogContext.put("requestId", "abc-123")) {
+				Future<?> failed = pool.submit(LogContext.wrap(() -> {
+					throw new IllegalStateException("email server down");
+				}));
+				assertThrows(ExecutionException.class, failed::get);
+			}
+
+			assertEquals(Map.of(), pool.submit(LogContext::current).get());
+		}
+
+		/** The wrapper restores the whole context, so a scope the task forgot to close is undone too. */
+		@Test
+		void aTaskThatForgetsToCloseItsScopeCannotLeakIt() throws Exception {
+			pool.submit(LogContext.wrap(() -> {
+				LogContext.put("leaked", "yes"); // never closed: a bug in the task
+			})).get();
+
+			assertEquals(Map.of(), pool.submit(LogContext::current).get());
+		}
+
+		/**
+		 * Some executors run the task on the CALLER's thread (CallerRunsPolicy, a direct executor).
+		 * Clearing the context afterwards would wipe the caller's own values; restoring keeps them.
+		 */
+		@Test
+		void runningOnTheCallersOwnThreadGivesTheCallerItsContextBack() {
+			List<Map<String, String>> seen = new ArrayList<>();
+			Runnable task;
+			try (var scope = LogContext.put("requestId", "A")) {
+				task = LogContext.wrap(() -> {
+					seen.add(LogContext.current()); // a block body: a Runnable, not a Callable<Boolean>
+				});
+			}
+
+			try (var scope = LogContext.put("requestId", "B")) {
+				task.run(); // inline, on this thread
+				assertEquals(Map.of("requestId", "B"), LogContext.current());
+			}
+			assertEquals(List.of(Map.of("requestId", "A")), seen);
+		}
+
+		/** Decorator: wrap the executor once, and every task submitted through it carries the context. */
+		@Test
+		void aWrappedExecutorPropagatesTheContextToEveryTask() throws Exception {
+			Executor propagating = LogContext.wrap(pool);
+
+			try (var scope = LogContext.put("requestId", "abc-123")) {
+				var viaCompletableFuture = CompletableFuture.supplyAsync(LogContext::current, propagating);
+				assertEquals(Map.of("requestId", "abc-123"), viaCompletableFuture.get());
 			}
 		}
 	}

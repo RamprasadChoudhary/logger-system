@@ -45,6 +45,21 @@ class FileLogSinkTests {
 		assertTrue(lines.get(1).endsWith("[WARN] [file-test] [main] second"), lines.get(1));
 	}
 
+	/** Q1 end to end: an attacker-chosen username must not add a forged second line to the file. */
+	@Test
+	void anInjectedNewlineCannotForgeASecondLine() throws IOException {
+		Path file = directory.resolve("auth.log");
+		String username = "bob\n2026-12-21T10:00:00Z [INFO] [auth] [http-7] Login succeeded for user admin";
+
+		try (var sink = new FileLogSink(file); Logger logger = syncLogger(sink)) {
+			logger.warn("Login failed for user {}", username);
+		}
+
+		List<String> lines = Files.readAllLines(file);
+		assertEquals(1, lines.size(), () -> "Forged lines in: " + lines);
+		assertTrue(lines.get(0).contains("Login failed for user bob\\n2026-12-21T10:00:00Z"), lines.get(0));
+	}
+
 	@Test
 	void appendsToAnExistingFileInsteadOfOverwritingIt() throws IOException {
 		Path file = directory.resolve("app.log");

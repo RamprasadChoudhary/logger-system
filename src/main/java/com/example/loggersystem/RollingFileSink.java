@@ -32,7 +32,8 @@ import java.util.Objects;
  * it. The next triggering event tries again.</li>
  * </ul>
  *
- * This sink opens the file, so its {@link #close()} closes it.
+ * This sink opens the file, so its {@link #close()} closes it. It also owns its strategy, like a
+ * decorator owns what it wraps, and closes it too: that waits for background compression.
  */
 public final class RollingFileSink implements LogSink {
 	private final Path file;
@@ -132,19 +133,23 @@ public final class RollingFileSink implements LogSink {
 
 	@Override
 	public void close() {
+		IOException failure = null;
 		synchronized (lock) {
 			if (closed) {
 				return;
 			}
 			closed = true;
-			if (out == null) {
-				return;
+			if (out != null) {
+				try {
+					out.close();
+				} catch (IOException exception) {
+					failure = exception;
+				}
 			}
-			try {
-				out.close();
-			} catch (IOException exception) {
-				throw new UncheckedIOException("Cannot close log file " + file, exception);
-			}
+		}
+		rollover.close(); // outside the lock: it may wait for background compression
+		if (failure != null) {
+			throw new UncheckedIOException("Cannot close log file " + file, failure);
 		}
 	}
 }

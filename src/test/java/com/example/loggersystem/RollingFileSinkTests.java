@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -25,6 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import java.util.zip.GZIPInputStream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -261,6 +263,42 @@ class RollingFileSinkTests {
 		List<Path> inOrder = new ArrayList<>(archives);
 		inOrder.add(file);
 		return inOrder;
+	}
+
+	/** The sink owns its strategy, like a decorator owns what it wraps, so closing the sink closes it. */
+	@Test
+	void closingTheSinkClosesItsStrategy() {
+		var closed = new AtomicBoolean();
+		RolloverStrategy strategy = new RolloverStrategy() {
+			@Override
+			public void rollOver(ActiveFile finished) {
+			}
+
+			@Override
+			public void close() {
+				closed.set(true);
+			}
+		};
+
+		new RollingFileSink(file, MESSAGE_ONLY, TriggeringPolicy.size(TWO_LINES), strategy).close();
+
+		assertTrue(closed.get());
+	}
+
+	@Test
+	void rollsOverAndCompressesEndToEnd() throws IOException {
+		var archives = DatedArchiveStrategy.builder(ZoneOffset.UTC).compress().build();
+
+		try (var sink = new RollingFileSink(file, MESSAGE_ONLY, TriggeringPolicy.daily(ZoneOffset.UTC), archives)) {
+			sink.write(event("monday", "2026-12-21T10:00:00Z"));
+			sink.write(event("tuesday", "2026-12-22T10:00:00Z"));
+		}
+
+		assertEquals(List.of(FIRST_ARCHIVE + ".gz", "app.log"), fileNames(), "closing the sink waited for the compression");
+		try (var in = new GZIPInputStream(Files.newInputStream(directory.resolve(FIRST_ARCHIVE + ".gz")))) {
+			assertEquals("monday" + NEWLINE, new String(in.readAllBytes(), StandardCharsets.UTF_8));
+		}
+		assertEquals(List.of("tuesday"), lines("app.log"));
 	}
 
 	@Test

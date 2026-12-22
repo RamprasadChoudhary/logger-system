@@ -1,0 +1,119 @@
+package com.example.loggersystem;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.stream.Stream;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class DatedArchiveStrategyTests {
+
+	@TempDir
+	Path directory;
+
+	private final RolloverStrategy strategy = new DatedArchiveStrategy(ZoneOffset.UTC);
+
+	private ActiveFile activeFile(String name, String content, String startedAt) throws IOException {
+		Path file = directory.resolve(name);
+		Files.writeString(file, content);
+		return new ActiveFile(file, Files.size(file), Instant.parse(startedAt));
+	}
+
+	private void existing(String name, String content) throws IOException {
+		Files.writeString(directory.resolve(name), content);
+	}
+
+	private String read(String name) throws IOException {
+		return Files.readString(directory.resolve(name));
+	}
+
+	private List<String> fileNames() throws IOException {
+		try (Stream<Path> files = Files.list(directory)) {
+			return files.map(file -> file.getFileName().toString()).sorted().toList();
+		}
+	}
+
+	@Test
+	void movesTheFileToAnArchiveNamedAfterTheDayItStarted() throws IOException {
+		strategy.rollOver(activeFile("app.log", "yesterday\n", "2026-12-21T10:00:00Z"));
+
+		assertEquals(List.of("app.2026-12-21.0.log"), fileNames(), "app.log itself must be gone");
+		assertEquals("yesterday\n", read("app.2026-12-21.0.log"));
+	}
+
+	/** 20:00 UTC on the 21st is already 01:30 on the 22nd in India. */
+	@Test
+	void theDateFollowsTheConfiguredZone() throws IOException {
+		new DatedArchiveStrategy(ZoneId.of("Asia/Kolkata"))
+				.rollOver(activeFile("app.log", "x\n", "2026-12-21T20:00:00Z"));
+
+		assertEquals(List.of("app.2026-12-22.0.log"), fileNames());
+	}
+
+	/** With a size trigger a busy day produces several files; each gets the next number. */
+	@Test
+	void severalArchivesOnTheSameDayGetTheNextNumber() throws IOException {
+		for (String content : List.of("first\n", "second\n", "third\n")) {
+			strategy.rollOver(activeFile("app.log", content, "2026-12-21T10:00:00Z"));
+		}
+
+		assertEquals(List.of("app.2026-12-21.0.log", "app.2026-12-21.1.log", "app.2026-12-21.2.log"), fileNames());
+		assertEquals("first\n", read("app.2026-12-21.0.log"));
+		assertEquals("third\n", read("app.2026-12-21.2.log"));
+	}
+
+	/** The numbers come from the disk, not from memory, so a restarted app continues after the last one. */
+	@Test
+	void neverOverwritesArchivesLeftByAnEarlierRun() throws IOException {
+		existing("app.2026-12-21.0.log", "run 1\n");
+		existing("app.2026-12-21.4.log", "run 2\n");
+
+		strategy.rollOver(activeFile("app.log", "run 3\n", "2026-12-21T10:00:00Z"));
+
+		assertEquals("run 1\n", read("app.2026-12-21.0.log"));
+		assertEquals("run 2\n", read("app.2026-12-21.4.log"));
+		assertEquals("run 3\n", read("app.2026-12-21.5.log"));
+	}
+
+	/** As text "9" sorts after "10"; picking 10 again would collide with the existing archive. */
+	@Test
+	void comparesArchiveNumbersAsNumbersNotAsText() throws IOException {
+		existing("app.2026-12-21.9.log", "");
+		existing("app.2026-12-21.10.log", "");
+
+		strategy.rollOver(activeFile("app.log", "next\n", "2026-12-21T10:00:00Z"));
+
+		assertEquals("next\n", read("app.2026-12-21.11.log"));
+	}
+
+	@Test
+	void ignoresFilesThatOnlyLookLikeArchives() throws IOException {
+		for (String name : List.of(
+				"app.2026-12-21.x.log", // not a number
+				"app.2026-12-21.log", // no number at all
+				"other.2026-12-21.7.log", // another log's archive
+				"app.2026-12-21.7.txt", // another extension
+				"app.2026-12-20.3.log")) { // another day
+			existing(name, "");
+		}
+
+		strategy.rollOver(activeFile("app.log", "x\n", "2026-12-21T10:00:00Z"));
+
+		assertEquals("x\n", read("app.2026-12-21.0.log"));
+	}
+
+	@Test
+	void aFileWithoutAnExtensionGetsNone() throws IOException {
+		strategy.rollOver(activeFile("app", "x\n", "2026-12-21T10:00:00Z"));
+
+		assertEquals(List.of("app.2026-12-21.0"), fileNames());
+	}
+}

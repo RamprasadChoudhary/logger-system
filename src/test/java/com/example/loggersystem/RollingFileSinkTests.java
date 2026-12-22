@@ -173,6 +173,29 @@ class RollingFileSinkTests {
 	}
 
 	/**
+	 * Retention can fail AFTER the file was renamed. The sink must notice that app.log is gone and
+	 * start counting a fresh file, instead of thinking it is still writing the old one.
+	 */
+	@Test
+	void aFailureAfterTheRenameStillStartsAFreshFile() throws IOException {
+		var archive = new DatedArchiveStrategy(ZoneOffset.UTC);
+		RolloverStrategy renamesThenFails = finished -> {
+			archive.rollOver(finished);
+			throw new IOException("Cannot delete old log archives");
+		};
+
+		try (var sink = new RollingFileSink(file, MESSAGE_ONLY, TriggeringPolicy.size(TWO_LINES), renamesThenFails)) {
+			sink.write(event("aaaa"));
+			sink.write(event("bbbb"));
+			assertThrows(UncheckedIOException.class, () -> sink.write(event("cccc")));
+			assertDoesNotThrow(() -> sink.write(event("dddd")), "cccc + dddd fit into the fresh file");
+		}
+
+		assertEquals(List.of("aaaa", "bbbb"), lines(FIRST_ARCHIVE));
+		assertEquals(List.of("cccc", "dddd"), lines("app.log"));
+	}
+
+	/**
 	 * 8 threads write while the file rolls over again and again. Reading the files in the order they
 	 * were written must give every line exactly once, whole, and in each thread's own order: no line
 	 * lost during a rename, none written into a file that was already archived.

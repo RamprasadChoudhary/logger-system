@@ -106,7 +106,7 @@ public final class RollingFileSink implements LogSink {
 			rollover.rollOver(finished);
 			return null;
 		} catch (IOException exception) {
-			return new UncheckedIOException("Cannot roll over " + file + "; still writing to it", exception);
+			return new UncheckedIOException("Rollover failed for " + file, exception);
 		} catch (RuntimeException exception) {
 			return exception;
 		} finally {

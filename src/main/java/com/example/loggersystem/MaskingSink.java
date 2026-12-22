@@ -22,8 +22,8 @@ import java.util.Objects;
  * error handler instead of the unmasked text going to the file.</li>
  * </ul>
  *
- * <p>Masks the message and the context values. Not the exception: its message and stack trace are
- * rendered later by the layout from the Throwable itself.
+ * <p>Masks the message, the context values, and every exception message (causes and suppressed
+ * included). Type names and stack frames are code locations, so they are left alone.
  */
 public final class MaskingSink implements LogSink {
 	private final LogSink delegate;
@@ -38,13 +38,18 @@ public final class MaskingSink implements LogSink {
 	public void write(LogEvent event) {
 		String message = rule.mask(event.message());
 		Map<String, String> context = maskValues(event.context());
+		ThrowableInfo exception = event.exception() == null ? null : event.exception().withMessages(rule::mask);
 
 		// Most events hold nothing sensitive: pass them on as they are, without building a copy.
-		if (message.equals(event.message()) && context == event.context()) {
+		if (message.equals(event.message()) && context == event.context() && exception == event.exception()) {
 			delegate.write(event);
 			return;
 		}
-		delegate.write(LogEvent.Builder.from(event).message(message).context(context).build());
+		delegate.write(LogEvent.Builder.from(event)
+				.message(message)
+				.context(context)
+				.exception(exception)
+				.build());
 	}
 
 	/** The same map when no value changed; otherwise a masked copy. */

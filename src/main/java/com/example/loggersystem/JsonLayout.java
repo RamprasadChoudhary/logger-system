@@ -2,6 +2,7 @@ package com.example.loggersystem;
 
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.UnaryOperator;
 
 /**
  * One JSON object per event, on a single line ("JSON Lines"), ready for log tools such as
@@ -41,9 +42,9 @@ public final class JsonLayout implements LogLayout {
 			json.append(',');
 			appendContext(json, event.context());
 		}
-		if (event.throwable() != null) {
+		if (event.exception() != null) {
 			json.append(',');
-			appendException(json, event.throwable());
+			appendException(json, event.exception());
 		}
 		return json.append('}').toString();
 	}
@@ -62,14 +63,15 @@ public final class JsonLayout implements LogLayout {
 		json.append('}');
 	}
 
-	private static void appendException(StringBuilder json, Throwable throwable) {
+	private static void appendException(StringBuilder json, ThrowableInfo exception) {
 		appendString(json, "exception");
 		json.append(":{");
-		appendField(json, "type", throwable.getClass().getName());
+		appendField(json, "type", exception.type());
 		json.append(',');
-		appendField(json, "message", throwable.getMessage());
+		appendField(json, "message", exception.message());
 		json.append(',');
-		appendField(json, "stackTrace", StackTraces.of(throwable));
+		// No escaping here: appendField JSON-escapes the whole stack trace string.
+		appendField(json, "stackTrace", StackTraces.render(exception, UnaryOperator.identity()));
 		json.append('}');
 	}
 

@@ -194,7 +194,7 @@ class LoggerApiTests {
 
 			LogEvent event = sink.single();
 			assertEquals("operation failed", event.message());
-			assertSame(failure, event.throwable());
+			assertEquals(ThrowableInfo.of(failure), event.exception());
 		}
 
 		@Test
@@ -203,7 +203,7 @@ class LoggerApiTests {
 				logger.error("plain failure");
 			}
 
-			assertNull(sink.single().throwable());
+			assertNull(sink.single().exception());
 		}
 
 		@Test
@@ -225,7 +225,7 @@ class LoggerApiTests {
 
 			LogEvent event = sink.single();
 			assertEquals("Payment failed for user u1", event.message());
-			assertSame(failure, event.throwable());
+			assertEquals(ThrowableInfo.of(failure), event.exception());
 		}
 
 		@Test
@@ -237,7 +237,7 @@ class LoggerApiTests {
 				logger.log(LogLevel.ERROR, "value {}", new Object[] { "a", trailing }, explicit);
 			}
 
-			assertSame(explicit, sink.single().throwable());
+			assertEquals(ThrowableInfo.of(explicit), sink.single().exception());
 		}
 
 		/**
@@ -253,7 +253,7 @@ class LoggerApiTests {
 
 			LogEvent event = sink.single();
 			assertEquals("Failed: {}", event.message());
-			assertSame(FAILURE, event.throwable());
+			assertEquals(ThrowableInfo.of(FAILURE), event.exception());
 		}
 	}
 }

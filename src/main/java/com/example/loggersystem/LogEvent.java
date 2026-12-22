@@ -4,13 +4,17 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.Objects;
 
+/**
+ * One log call, as immutable data. The exception is kept as a {@link ThrowableInfo}, not as the
+ * Throwable itself, so masking and escaping can reach its messages and it cannot change later.
+ */
 public record LogEvent(
 		Instant timestamp,
 		LogLevel level,
 		String loggerName,
 		String message,
 		String threadName,
-		Throwable throwable,
+		ThrowableInfo exception,
 		Map<String, String> context) {
 
 	public LogEvent {
@@ -28,7 +32,7 @@ public record LogEvent(
 		private String loggerName;
 		private String message;
 		private String threadName = Thread.currentThread().getName();
-		private Throwable throwable;
+		private ThrowableInfo exception;
 		private Map<String, String> context = Map.of();
 
 		public Builder timestamp(Instant timestamp) {
@@ -56,8 +60,14 @@ public record LogEvent(
 			return this;
 		}
 
+		/** Copied into a {@link ThrowableInfo} right away, on the calling thread. */
 		public Builder throwable(Throwable throwable) {
-			this.throwable = throwable;
+			this.exception = ThrowableInfo.of(throwable);
+			return this;
+		}
+
+		public Builder exception(ThrowableInfo exception) {
+			this.exception = exception;
 			return this;
 		}
 
@@ -77,12 +87,12 @@ public record LogEvent(
 					.loggerName(event.loggerName())
 					.message(event.message())
 					.threadName(event.threadName())
-					.throwable(event.throwable())
+					.exception(event.exception())
 					.context(event.context());
 		}
 
 		public LogEvent build() {
-			return new LogEvent(timestamp, level, loggerName, message, threadName, throwable, context);
+			return new LogEvent(timestamp, level, loggerName, message, threadName, exception, context);
 		}
 	}
 

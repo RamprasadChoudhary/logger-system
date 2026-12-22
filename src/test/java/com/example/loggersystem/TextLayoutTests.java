@@ -142,6 +142,19 @@ class TextLayoutTests {
 			assertTrue(text.endsWith(" saved to C:\\temp\\report.csv"), text);
 		}
 
+		@Test
+		void exceptionMessagesInTheStackTraceAreEscaped() {
+			var failure = new IllegalStateException("outer\nFAKE ONE", new IllegalArgumentException("inner\nFAKE TWO"));
+			failure.addSuppressed(new RuntimeException("suppressed\nFAKE THREE"));
+
+			String text = layout.render(event().throwable(failure).build());
+
+			assertTrue(text.contains("java.lang.IllegalStateException: outer\\nFAKE ONE"), text);
+			assertTrue(text.contains("Caused by: java.lang.IllegalArgumentException: inner\\nFAKE TWO"), text);
+			assertTrue(text.contains("Suppressed: java.lang.RuntimeException: suppressed\\nFAKE THREE"), text);
+			assertTrue(text.lines().noneMatch(line -> line.startsWith("FAKE")), text);
+		}
+
 		/** The layout's own line breaks (before the stack trace) are still real line breaks. */
 		@Test
 		void theStackTraceStillStartsOnItsOwnLine() {

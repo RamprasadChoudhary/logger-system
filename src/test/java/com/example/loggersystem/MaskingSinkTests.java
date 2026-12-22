@@ -1,6 +1,7 @@
 package com.example.loggersystem;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -60,7 +61,41 @@ class MaskingSinkTests {
 		assertEquals(original.level(), masked.level());
 		assertEquals(original.loggerName(), masked.loggerName());
 		assertEquals(original.threadName(), masked.threadName());
-		assertSame(original.throwable(), masked.throwable());
+		assertSame(original.exception(), masked.exception());
+	}
+
+	/** Q1 of this step: the exception was the gap. Every message in it is masked, causes included. */
+	@Test
+	void masksExceptionMessagesIncludingCausesAndSuppressed() {
+		var failure = new IllegalStateException("card 4111 1111 1111 1111 rejected",
+				new IllegalArgumentException("account ram@example.com locked"));
+		failure.addSuppressed(new RuntimeException("retry with token=abc123 failed"));
+		var sink = new MaskingSink(recording, MaskingRules.defaults());
+
+		sink.write(LogEvent.Builder.from(event("payment failed", Map.of())).throwable(failure).build());
+
+		ThrowableInfo masked = recording.single().exception();
+		assertEquals("card **** **** **** 1111 rejected", masked.message());
+		assertEquals("account r***@example.com locked", masked.cause().message());
+		assertEquals("retry with token=*** failed", masked.suppressed().get(0).message());
+		assertEquals("java.lang.IllegalStateException", masked.type());
+		assertEquals(List.of(failure.getStackTrace()), masked.frames());
+	}
+
+	/** End to end: masked by the decorator, escaped by the layout, both inside the stack trace. */
+	@Test
+	void theStackTraceInTheOutputIsMaskedAndEscaped() {
+		var sink = new MaskingSink(recording, MaskingRules.defaults());
+		try (Logger logger = LoggerFactory.create("payments", LogLevel.INFO, List.of(sink))) {
+			logger.error("payment failed",
+					new IllegalArgumentException("card 4111 1111 1111 1111 rejected\nFAKE LINE"));
+		}
+
+		String text = new TextLayout().render(recording.single());
+
+		assertTrue(text.contains("java.lang.IllegalArgumentException: card **** **** **** 1111 rejected\\nFAKE LINE"),
+				text);
+		assertTrue(text.lines().noneMatch(line -> line.startsWith("FAKE")), text);
 	}
 
 	/** Most events contain nothing sensitive: pass them on as they are, without building a copy. */
@@ -105,8 +140,9 @@ class MaskingSinkTests {
 			async.write(event("payment received", Map.of()));
 		}
 
-		assertEquals(1, maskingThreads.size());
-		assertTrue(maskingThreads.get(0).startsWith("log-writer-"), maskingThreads::toString);
+		// The rule runs once for the message and once for the exception message: all on the worker.
+		assertFalse(maskingThreads.isEmpty());
+		assertTrue(maskingThreads.stream().allMatch(name -> name.startsWith("log-writer-")), maskingThreads::toString);
 	}
 
 	/** Fail closed: if masking breaks, write nothing rather than the unmasked text. */

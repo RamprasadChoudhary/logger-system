@@ -24,8 +24,9 @@ import java.util.TreeMap;
  * Backslashes are not doubled, so Windows paths stay readable; the price is that a user who types
  * a literal backslash-n looks the same as an escaped line break.
  *
- * <p>Not escaped: the exception's message inside the stack trace, which is printed as Java
- * formats it. Stateless, so one instance can be shared.
+ * <p>Exception messages are escaped too, in every "Caused by:" and "Suppressed:" line: the
+ * exception arrives as {@link ThrowableInfo} data, not as a Throwable that prints itself.
+ * Stateless, so one instance can be shared.
  */
 public final class TextLayout implements LogLayout {
 
@@ -38,11 +39,12 @@ public final class TextLayout implements LogLayout {
 				+ context(event.context())
 				+ escape(event.message());
 
-		Throwable throwable = event.throwable();
-		if (throwable == null) {
+		ThrowableInfo exception = event.exception();
+		if (exception == null) {
 			return line;
 		}
-		return line + System.lineSeparator() + StackTraces.of(throwable);
+		// Every "type: message" header in the trace (causes, suppressed) is escaped like the message.
+		return line + System.lineSeparator() + StackTraces.render(exception, TextLayout::escape);
 	}
 
 	/** "{requestId=abc-123, userId=42} ", sorted by key; nothing at all when the context is empty. */

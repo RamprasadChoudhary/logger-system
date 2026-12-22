@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.function.Consumer;
 
 import org.springframework.beans.factory.InjectionPoint;
+import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.beans.factory.config.ConfigurableBeanFactory;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -17,6 +18,7 @@ import com.example.loggersystem.DatedArchiveStrategy;
 import com.example.loggersystem.LogSink;
 import com.example.loggersystem.Logger;
 import com.example.loggersystem.LoggerManager;
+import com.example.loggersystem.Loggers;
 import com.example.loggersystem.MaskingRules;
 import com.example.loggersystem.MaskingSink;
 import com.example.loggersystem.RetentionPolicy;
@@ -82,6 +84,25 @@ public class LoggerSystemAutoConfiguration {
 	@ConditionalOnMissingBean
 	public Logger logger(LoggerManager manager, InjectionPoint injectionPoint) {
 		return manager.getLogger(injectionPoint.getMember().getDeclaringClass());
+	}
+
+	/**
+	 * Binds every LoggerManager in the context to the static facade ({@link Loggers}) as soon as it is
+	 * created, ours or the app's own, so static loggers write where injected ones do. Nothing unbinds
+	 * it: once the manager closes, static loggers skip it. Static, because a BeanPostProcessor must
+	 * exist before the beans it processes.
+	 */
+	@Bean
+	static BeanPostProcessor staticLoggersBinder() {
+		return new BeanPostProcessor() {
+			@Override
+			public Object postProcessAfterInitialization(Object bean, String beanName) {
+				if (bean instanceof LoggerManager manager) {
+					Loggers.bind(manager);
+				}
+				return bean;
+			}
+		};
 	}
 
 	private static LogSink rollingFile(LoggerSystemProperties.File file, Consumer<RuntimeException> errorHandler) {

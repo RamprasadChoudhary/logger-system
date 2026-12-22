@@ -186,6 +186,11 @@ public final class LoggerManager implements AutoCloseable {
 		return rootLevel;
 	}
 
+	/** True once close() has started. A closed manager hands out no loggers. */
+	public boolean isClosed() {
+		return closed;
+	}
+
 	/** Recomputes the level of {@code name} and its descendants. Called with the lock held. */
 	private void refreshLevels(String name) {
 		String childPrefix = name + ".";

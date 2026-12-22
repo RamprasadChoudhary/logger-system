@@ -1,5 +1,6 @@
 package com.example.loggersystem.autoconfigure;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -10,6 +11,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -21,6 +23,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import com.example.loggersystem.LogLevel;
 import com.example.loggersystem.Logger;
 import com.example.loggersystem.LoggerManager;
+import com.example.loggersystem.Loggers;
 
 /**
  * ApplicationContextRunner starts a small Spring context for each test, with only our
@@ -214,6 +217,42 @@ class LoggerSystemAutoConfigurationTests {
 		List<String> lines = lines();
 		assertEquals(2, lines.size(), () -> "unexpected file content: " + lines);
 		assertTrue(lines.get(1).endsWith("payment service stopped"), lines.get(1));
+	}
+
+	/** Code that cannot be injected (a static helper, an entity) still logs through the running app's manager. */
+	@Test
+	void staticLoggersUseTheAppsManager() throws IOException {
+		Logger helper = Loggers.getLogger("com.example.statics.Helper");
+
+		runner.withPropertyValues(logFile(), "logger-system.levels.com.example.statics=TRACE")
+				.run(context -> helper.trace("from a static field"));
+
+		assertTrue(lines().get(0).endsWith("from a static field"), lines().get(0));
+	}
+
+	/** Every LoggerManager in the context is bound, also one the app defines itself. */
+	@Test
+	void staticLoggersUseAnAppsOwnManagerToo() {
+		List<String> written = new CopyOnWriteArrayList<>();
+
+		try (LoggerManager own = new LoggerManager(LogLevel.TRACE, List.of(event -> written.add(event.message())))) {
+			runner.withBean(LoggerManager.class, () -> own)
+					.run(context -> Loggers.getLogger("com.example.statics.Helper").trace("to the app's own manager"));
+		}
+
+		assertEquals(List.of("to the app's own manager"), written);
+	}
+
+	/** A static field outlives the app: after shutdown it must not fail, and must not write to the closed file. */
+	@Test
+	void staticLoggersKeepWorkingAfterTheAppStops() throws IOException {
+		Logger helper = Loggers.getLogger("com.example.statics.Helper");
+
+		runner.withPropertyValues(logFile()).run(context -> helper.info("running"));
+
+		assertDoesNotThrow(() -> helper.info("after shutdown"));
+		List<String> lines = lines();
+		assertEquals(1, lines.size(), () -> "unexpected file content: " + lines);
 	}
 
 	public static class PaymentService implements AutoCloseable {

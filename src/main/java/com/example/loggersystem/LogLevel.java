@@ -10,9 +10,14 @@ public final class LogLevel {
 	public static final LogLevel WARN = new LogLevel(400, "WARN");
 	public static final LogLevel ERROR = new LogLevel(500, "ERROR");
 	public static final LogLevel FATAL = new LogLevel(600, "FATAL");
+	/**
+	 * Not a level to log at, only a threshold: a logger set to OFF writes nothing, FATAL included.
+	 * Possible without touching the other levels because levels are numbers (as in Logback).
+	 */
+	public static final LogLevel OFF = new LogLevel(Integer.MAX_VALUE, "OFF");
 
 	/** Declared after the constants, so they already exist when this list is built. */
-	private static final List<LogLevel> ALL = List.of(TRACE, DEBUG, INFO, WARN, ERROR, FATAL);
+	private static final List<LogLevel> ALL = List.of(TRACE, DEBUG, INFO, WARN, ERROR, FATAL, OFF);
 
 	/**
 	 * Reads a level from text, ignoring case and surrounding spaces: "info" and " INFO " give INFO.

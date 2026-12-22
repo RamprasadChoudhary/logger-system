@@ -20,6 +20,9 @@ public record LogEvent(
 	public LogEvent {
 		Objects.requireNonNull(timestamp, "timestamp");
 		Objects.requireNonNull(level, "level");
+		if (level == LogLevel.OFF) {
+			throw new IllegalArgumentException("OFF turns a logger off; it is not a level an event can have");
+		}
 		Objects.requireNonNull(loggerName, "loggerName");
 		Objects.requireNonNull(message, "message");
 		Objects.requireNonNull(threadName, "threadName");

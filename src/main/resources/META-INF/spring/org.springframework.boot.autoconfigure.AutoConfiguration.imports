@@ -1,1 +1,2 @@
 com.example.loggersystem.autoconfigure.LoggerSystemAutoConfiguration
+com.example.loggersystem.autoconfigure.LoggerSystemActuatorAutoConfiguration

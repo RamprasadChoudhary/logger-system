@@ -2,9 +2,13 @@ package com.example.loggersystem;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -122,5 +126,50 @@ class LoggerLevelTests {
 
 		assertTrue(plain.isEnabled(LogLevel.TRACE));
 		assertFalse(configured.isEnabled(LogLevel.WARN), "an explicit level must beat the root level");
+	}
+
+	/** The emergency switch: a library floods the disk with errors, and OFF silences it and its children. */
+	@Test
+	void offSilencesALoggerAndItsChildrenFatalIncluded() {
+		manager.setLevel("com.noisy", LogLevel.OFF);
+
+		manager.getLogger("com.noisy.Library").fatal("disk full");
+		manager.getLogger("com.noisy").error("still failing");
+		manager.getLogger("com.app").info("kept");
+
+		assertEquals(List.of("kept"), sink.messages());
+	}
+
+	/** Logging AT OFF makes no sense. Like any disabled level it is a silent no-op, never an exception. */
+	@Test
+	void loggingAtOffWritesNothingEvenWhenEverythingIsEnabled() {
+		manager.setRootLevel(LogLevel.TRACE);
+		Logger logger = manager.getLogger("com.app");
+
+		assertFalse(logger.isEnabled(LogLevel.OFF));
+		logger.log(LogLevel.OFF, "nonsense");
+
+		assertEquals(List.of(), sink.messages());
+	}
+
+	/** What an admin screen (Actuator) needs: which loggers exist, and which levels were set on purpose. */
+	@Test
+	void reportsItsLoggersAndTheLevelsSetOnPurpose() {
+		manager.getLogger("com.app.Orders");
+		manager.setLevel("com.app", LogLevel.DEBUG);
+		manager.setRootLevel(LogLevel.WARN);
+
+		assertEquals(Set.of("com.app.Orders"), manager.loggerNames());
+		assertEquals(Map.of("com.app", LogLevel.DEBUG), manager.configuredLevels());
+		assertSame(LogLevel.WARN, manager.rootLevel());
+	}
+
+	@Test
+	void theReportsAreCopiesThatCannotChangeTheManager() {
+		manager.getLogger("com.app.Orders");
+		manager.setLevel("com.app", LogLevel.DEBUG);
+
+		assertThrows(UnsupportedOperationException.class, () -> manager.loggerNames().clear());
+		assertThrows(UnsupportedOperationException.class, () -> manager.configuredLevels().clear());
 	}
 }

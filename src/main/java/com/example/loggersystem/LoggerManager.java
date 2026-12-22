@@ -1,7 +1,9 @@
 package com.example.loggersystem;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.function.Consumer;
@@ -168,6 +170,20 @@ public final class LoggerManager implements AutoCloseable {
 			}
 			current = current.substring(0, lastDot);
 		}
+	}
+
+	/** Names of every logger created so far: a copy, for admin screens such as Actuator. */
+	public Set<String> loggerNames() {
+		return Set.copyOf(loggers.keySet());
+	}
+
+	/** The levels set on purpose with setLevel, by name; inherited levels are not in it. A copy. */
+	public Map<String, LogLevel> configuredLevels() {
+		return Map.copyOf(configuredLevels);
+	}
+
+	public LogLevel rootLevel() {
+		return rootLevel;
 	}
 
 	/** Recomputes the level of {@code name} and its descendants. Called with the lock held. */

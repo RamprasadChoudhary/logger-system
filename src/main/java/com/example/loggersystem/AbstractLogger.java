@@ -64,7 +64,8 @@ abstract class AbstractLogger implements Logger {
 	@Override
 	public final boolean isEnabled(LogLevel level) {
 		Objects.requireNonNull(level, "level");
-		return level.isAtLeast(minimumLevel);
+		// OFF passes every threshold numerically, but nothing can be logged AT it: a silent no-op.
+		return level != LogLevel.OFF && level.isAtLeast(minimumLevel);
 	}
 
 	/**

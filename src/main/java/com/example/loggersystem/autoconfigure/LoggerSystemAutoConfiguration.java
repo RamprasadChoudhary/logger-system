@@ -1,19 +1,25 @@
 package com.example.loggersystem.autoconfigure;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 import org.springframework.beans.factory.InjectionPoint;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.beans.factory.config.ConfigurableBeanFactory;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Scope;
 
 import com.example.loggersystem.AsyncSink;
+import com.example.loggersystem.CountingErrorHandler;
 import com.example.loggersystem.DatedArchiveStrategy;
 import com.example.loggersystem.LogSink;
 import com.example.loggersystem.Logger;
@@ -26,6 +32,8 @@ import com.example.loggersystem.RollingFileSink;
 import com.example.loggersystem.StdoutLogSink;
 import com.example.loggersystem.ThrottledErrorHandler;
 import com.example.loggersystem.TriggeringPolicy;
+
+import io.micrometer.core.instrument.binder.MeterBinder;
 
 /**
  * Gives a Spring Boot app a working {@link LoggerManager} from properties alone (FR-14).
@@ -42,33 +50,58 @@ import com.example.loggersystem.TriggeringPolicy;
 public class LoggerSystemAutoConfiguration {
 
 	/**
+	 * Builds the sinks from the properties. Skipped when the app defines its own LoggerManager, so no
+	 * file is opened and no thread started for nothing. Declared before {@link #loggerManager}: the
+	 * condition is checked in declaration order, and must not see our own manager.
+	 */
+	@Bean
+	@ConditionalOnMissingBean(LoggerManager.class)
+	LoggerSystemSinks loggerSystemSinks(LoggerSystemProperties properties) {
+		// One handler for the manager, the async sinks and the archive housekeeping, so the throttle
+		// sees every failure of this logging system together. The count sits outside the throttle,
+		// so it stays true when the throttle stops printing.
+		CountingErrorHandler errorHandler = new CountingErrorHandler(new ThrottledErrorHandler(System.err));
+
+		// Open every sink first, and only then wrap them, because AsyncSink starts a thread: if the log
+		// file cannot be opened, startup fails before any thread exists, so nothing is left running.
+		Map<String, LogSink> opened = new LinkedHashMap<>();
+		if (properties.console().enabled()) {
+			opened.put("console", new StdoutLogSink(System.out, properties.console().format().newLayout()));
+		}
+		if (properties.file().path() != null) {
+			opened.put("file", rollingFile(properties.file(), errorHandler));
+		}
+		if (opened.isEmpty()) {
+			throw new IllegalStateException("logger-system has nowhere to write: set logger-system.console.enabled=true"
+					+ " or logger-system.file.path");
+		}
+
+		List<LogSink> sinks = new ArrayList<>();
+		Map<String, AsyncSink> queues = new LinkedHashMap<>();
+		opened.forEach((name, sink) -> {
+			// Masking inside the async queue, so the worker thread pays for the regexes, not the request thread.
+			LogSink masked = properties.masking() ? new MaskingSink(sink, MaskingRules.defaults()) : sink;
+			LoggerSystemProperties.Async async = properties.async();
+			if (async.enabled()) {
+				AsyncSink queue = new AsyncSink(masked, async.capacity(), async.overflow(), errorHandler);
+				queues.put(name, queue);
+				sinks.add(queue);
+			} else {
+				sinks.add(masked);
+			}
+		});
+		return new LoggerSystemSinks(sinks, queues, errorHandler);
+	}
+
+	/**
 	 * Backs off if the app defines its own LoggerManager. Spring calls {@code close()} on shutdown
 	 * (inferred for @Bean methods), and only after every bean that depends on the manager has been
 	 * closed: the manager then closes its loggers and sinks, which drains the async queues.
 	 */
 	@Bean
 	@ConditionalOnMissingBean
-	public LoggerManager loggerManager(LoggerSystemProperties properties) {
-		// One handler for the manager, the async sinks and the archive housekeeping, so the
-		// throttle sees every failure of this logging system together.
-		Consumer<RuntimeException> errorHandler = new ThrottledErrorHandler(System.err);
-
-		// Open every sink first, and only then wrap them, because AsyncSink starts a thread: if the log
-		// file cannot be opened, startup fails before any thread exists, so nothing is left running.
-		List<LogSink> sinks = new ArrayList<>();
-		if (properties.console().enabled()) {
-			sinks.add(new StdoutLogSink(System.out, properties.console().format().newLayout()));
-		}
-		if (properties.file().path() != null) {
-			sinks.add(rollingFile(properties.file(), errorHandler));
-		}
-		if (sinks.isEmpty()) {
-			throw new IllegalStateException("logger-system has nowhere to write: set logger-system.console.enabled=true"
-					+ " or logger-system.file.path");
-		}
-
-		List<LogSink> decorated = sinks.stream().map(sink -> decorate(sink, properties, errorHandler)).toList();
-		LoggerManager manager = new LoggerManager(properties.level(), decorated, errorHandler);
+	public LoggerManager loggerManager(LoggerSystemProperties properties, LoggerSystemSinks sinks) {
+		LoggerManager manager = new LoggerManager(properties.level(), sinks.sinks(), sinks.errorHandler());
 		properties.levelsByLogger().forEach(manager::setLevel);
 		return manager;
 	}
@@ -121,10 +154,14 @@ public class LoggerSystemAutoConfiguration {
 				archives.build());
 	}
 
-	/** Masking inside the async queue, so the worker thread pays for the regexes, not the request thread. */
-	private static LogSink decorate(LogSink sink, LoggerSystemProperties properties, Consumer<RuntimeException> errorHandler) {
-		LogSink result = properties.masking() ? new MaskingSink(sink, MaskingRules.defaults()) : sink;
-		LoggerSystemProperties.Async async = properties.async();
-		return async.enabled() ? new AsyncSink(result, async.capacity(), async.overflow(), errorHandler) : result;
+	/** Only when Micrometer is on the classpath; Spring Boot's metrics support then binds it to every registry. */
+	@Configuration(proxyBeanMethods = false)
+	@ConditionalOnClass(MeterBinder.class)
+	static class Metrics {
+
+		@Bean
+		LoggerSystemMeterBinder loggerSystemMeterBinder(LoggerManager manager, ObjectProvider<LoggerSystemSinks> sinks) {
+			return new LoggerSystemMeterBinder(manager, sinks.getIfAvailable());
+		}
 	}
 }

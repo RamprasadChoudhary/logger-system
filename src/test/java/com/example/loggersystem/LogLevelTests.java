@@ -1,10 +1,12 @@
 package com.example.loggersystem;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
@@ -48,5 +50,12 @@ class LogLevelTests {
 
 		var failure = assertThrows(IllegalArgumentException.class, builder::build);
 		assertTrue(failure.getMessage().contains("OFF"), failure.getMessage());
+	}
+
+	/** Like an enum's values(): every level from lowest to OFF, so metrics can list them without repeating them. */
+	@Test
+	void valuesListsEveryLevelFromLowestToOff() {
+		assertEquals(List.of(LogLevel.TRACE, LogLevel.DEBUG, LogLevel.INFO, LogLevel.WARN, LogLevel.ERROR, LogLevel.FATAL, LogLevel.OFF),
+				LogLevel.values());
 	}
 }

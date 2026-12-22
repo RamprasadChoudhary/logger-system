@@ -19,6 +19,11 @@ public final class LogLevel {
 	/** Declared after the constants, so they already exist when this list is built. */
 	private static final List<LogLevel> ALL = List.of(TRACE, DEBUG, INFO, WARN, ERROR, FATAL, OFF);
 
+	/** Every level from lowest to OFF, like an enum's values(). Immutable. */
+	public static List<LogLevel> values() {
+		return ALL;
+	}
+
 	/**
 	 * Reads a level from text, ignoring case and surrounding spaces: "info" and " INFO " give INFO.
 	 * The name {@code valueOf} is deliberate: Spring converts configuration text to any class with a

@@ -207,4 +207,56 @@ class LoggerManagerTests {
 		assertThrows(IllegalArgumentException.class,
 				() -> new LoggerManager(LogLevel.INFO, List.of()));
 	}
+
+	/** FR-15: events logged per level, for metrics. Counted once per event, where the logger publishes it. */
+	@Nested
+	class EventCounts {
+
+		@Test
+		void countsEventsPerLevelAcrossAllLoggers() {
+			try (var manager = new LoggerManager(LogLevel.INFO, List.of(sink))) {
+				manager.getLogger("orders").info("one");
+				manager.getLogger("payment").info("two");
+				manager.getLogger("payment").warn("three");
+
+				assertEquals(2, manager.eventCount(LogLevel.INFO));
+				assertEquals(1, manager.eventCount(LogLevel.WARN));
+				assertEquals(0, manager.eventCount(LogLevel.ERROR));
+			}
+		}
+
+		/** A level that is off costs nothing: no event is built, so there is nothing to count. */
+		@Test
+		void eventsBelowTheLevelAreNotCounted() {
+			try (var manager = new LoggerManager(LogLevel.INFO, List.of(sink))) {
+				manager.getLogger("orders").debug("not logged");
+
+				assertEquals(0, manager.eventCount(LogLevel.DEBUG));
+			}
+		}
+
+		@Test
+		void eachEventIsCountedOnceWhateverTheNumberOfSinks() {
+			try (var manager = manager(sink, new RecordingSink(), new RecordingSink())) {
+				manager.getLogger("orders").info("one event, three sinks");
+
+				assertEquals(1, manager.eventCount(LogLevel.INFO));
+			}
+		}
+
+		/** Logged and written are different questions: failures have their own counter. */
+		@Test
+		void anEventIsCountedEvenWhenASinkFails() {
+			LogSink failing = event -> {
+				throw new IllegalStateException("sink down");
+			};
+
+			try (var manager = new LoggerManager(LogLevel.INFO, List.of(failing), failure -> {
+			})) {
+				manager.getLogger("orders").error("payment failed");
+
+				assertEquals(1, manager.eventCount(LogLevel.ERROR));
+			}
+		}
+	}
 }

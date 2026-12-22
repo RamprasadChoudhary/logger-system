@@ -179,6 +179,23 @@ class AsyncSinkTests {
 		assertTrue(stderr.contains("disk full"), stderr);
 	}
 
+	/** For metrics: how full the queue is now, and how full it can get. */
+	@Test
+	void reportsHowFullItsQueueIs() throws InterruptedException {
+		var delegate = new HoldingSink();
+		var sink = new AsyncSink(delegate, 4, OverflowPolicy.DROP_NEWEST);
+		delegate.holdWorkerOf(sink);
+		sink.write(event("a"));
+		sink.write(event("b"));
+
+		assertEquals(2, sink.queueSize());
+		assertEquals(4, sink.capacity());
+
+		delegate.release();
+		sink.close();
+		assertEquals(0, sink.queueSize());
+	}
+
 	@Test
 	void needsAPositiveCapacity() {
 		assertThrows(IllegalArgumentException.class, () -> new AsyncSink(new HoldingSink(), 0, OverflowPolicy.BLOCK));

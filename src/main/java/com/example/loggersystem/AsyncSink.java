@@ -86,6 +86,15 @@ public final class AsyncSink implements LogSink {
 		}
 	}
 
+	/** Events waiting for the worker right now. For metrics: a queue that stays near capacity means drops are coming. */
+	public int queueSize() {
+		return queue.size();
+	}
+
+	public int capacity() {
+		return capacity;
+	}
+
 	/** How many events the overflow policy has dropped so far. */
 	public long droppedEvents() {
 		return droppedEvents.sum();

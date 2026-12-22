@@ -7,6 +7,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 /**
  * The registry: one {@link Logger} per name, all writing to the sinks this manager owns.
@@ -44,6 +45,10 @@ public final class LoggerManager implements AutoCloseable {
 	@SuppressWarnings("removal")
 	private final LoggingMode mode;
 	private final List<LogSink> sinks;
+	/** Counts the events logged per level, for metrics (FR-15). */
+	private final EventCounter eventCounter = new EventCounter();
+	/** What every logger writes to: the counter first, then the real sinks. Only {@code sinks} are closed. */
+	private final List<LogSink> loggerSinks;
 	/** Shared by all loggers, so the throttle sees every failure, not one budget per logger. */
 	private final Consumer<RuntimeException> errorHandler;
 	private final ConcurrentMap<String, AbstractLogger> loggers = new ConcurrentHashMap<>();
@@ -88,6 +93,7 @@ public final class LoggerManager implements AutoCloseable {
 		if (this.sinks.isEmpty()) {
 			throw new IllegalArgumentException("At least one log sink is required");
 		}
+		this.loggerSinks = Stream.concat(Stream.of(eventCounter), this.sinks.stream()).toList();
 	}
 
 	public Logger getLogger(Class<?> type) {
@@ -117,8 +123,8 @@ public final class LoggerManager implements AutoCloseable {
 	private AbstractLogger createLogger(String name) {
 		LogLevel level = effectiveLevel(name);
 		return mode == null
-				? LoggerFactory.createManaged(name, level, sinks, errorHandler)
-				: LoggerFactory.createManaged(name, mode, level, sinks, errorHandler);
+				? LoggerFactory.createManaged(name, level, loggerSinks, errorHandler)
+				: LoggerFactory.createManaged(name, mode, level, loggerSinks, errorHandler);
 	}
 
 	/** Gives {@code name} and all its descendants this level, unless a descendant has its own. */
@@ -184,6 +190,11 @@ public final class LoggerManager implements AutoCloseable {
 
 	public LogLevel rootLevel() {
 		return rootLevel;
+	}
+
+	/** How many events all loggers of this manager have logged at {@code level} so far (FR-15). */
+	public long eventCount(LogLevel level) {
+		return eventCounter.count(level);
 	}
 
 	/** True once close() has started. A closed manager hands out no loggers. */

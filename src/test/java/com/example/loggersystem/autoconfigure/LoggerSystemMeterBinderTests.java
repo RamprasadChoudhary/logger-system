@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongConsumer;
 
 import org.junit.jupiter.api.Test;
 
@@ -19,6 +20,7 @@ import com.example.loggersystem.LoggerManager;
 import com.example.loggersystem.OverflowPolicy;
 
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 /**
@@ -50,7 +52,7 @@ class LoggerSystemMeterBinderTests {
 		try (var manager = new LoggerManager(LogLevel.INFO, List.of(event -> {
 		}))) {
 			MeterRegistry registry = new SimpleMeterRegistry();
-			new LoggerSystemMeterBinder(manager, new LoggerSystemSinks(List.of(queue), Map.of("file", queue), errorHandler))
+			new LoggerSystemMeterBinder(manager, new LoggerSystemSinks(List.of(queue), Map.of("file", queue), Map.of(), errorHandler))
 					.bindTo(registry);
 
 			queue.write(event("hold"));
@@ -69,6 +71,36 @@ class LoggerSystemMeterBinderTests {
 		} finally {
 			released.countDown();
 			queue.close();
+		}
+	}
+
+	/**
+	 * The sinks exist before any registry does, so each registry subscribes to the write times when it
+	 * is bound (Observer). With two registries (say Prometheus and Datadog) both must see every write,
+	 * in the right unit.
+	 */
+	@Test
+	void everyRegistryGetsEveryWriteTime() {
+		var writeTimes = new WriteTimeListeners();
+		var errorHandler = new CountingErrorHandler(failure -> {
+		});
+		try (var manager = new LoggerManager(LogLevel.INFO, List.of(event -> {
+		}))) {
+			var binder = new LoggerSystemMeterBinder(manager,
+					new LoggerSystemSinks(List.of(), Map.of(), Map.of("file", writeTimes), errorHandler));
+			MeterRegistry first = new SimpleMeterRegistry();
+			MeterRegistry second = new SimpleMeterRegistry();
+			binder.bindTo(first);
+			binder.bindTo(second);
+
+			LongConsumer recorder = writeTimes; // what the TimedSink of the "file" sink calls
+			recorder.accept(1_500_000); // a 1.5 ms write
+
+			for (MeterRegistry registry : List.of(first, second)) {
+				Timer timer = registry.get("logger.system.write").tag("sink", "file").timer();
+				assertEquals(1, timer.count());
+				assertEquals(1.5, timer.totalTime(TimeUnit.MILLISECONDS));
+			}
 		}
 	}
 

@@ -31,6 +31,7 @@ import com.example.loggersystem.RetentionPolicy;
 import com.example.loggersystem.RollingFileSink;
 import com.example.loggersystem.StdoutLogSink;
 import com.example.loggersystem.ThrottledErrorHandler;
+import com.example.loggersystem.TimedSink;
 import com.example.loggersystem.TriggeringPolicy;
 
 import io.micrometer.core.instrument.binder.MeterBinder;
@@ -78,9 +79,15 @@ public class LoggerSystemAutoConfiguration {
 
 		List<LogSink> sinks = new ArrayList<>();
 		Map<String, AsyncSink> queues = new LinkedHashMap<>();
+		Map<String, WriteTimeListeners> writeTimes = new LinkedHashMap<>();
 		opened.forEach((name, sink) -> {
+			// Timed right around the I/O, so the timer measures the destination; inside the queue, so the
+			// worker pays for the clock reads, not the request thread.
+			WriteTimeListeners times = new WriteTimeListeners();
+			writeTimes.put(name, times);
+			LogSink timed = new TimedSink(sink, times);
 			// Masking inside the async queue, so the worker thread pays for the regexes, not the request thread.
-			LogSink masked = properties.masking() ? new MaskingSink(sink, MaskingRules.defaults()) : sink;
+			LogSink masked = properties.masking() ? new MaskingSink(timed, MaskingRules.defaults()) : timed;
 			LoggerSystemProperties.Async async = properties.async();
 			if (async.enabled()) {
 				AsyncSink queue = new AsyncSink(masked, async.capacity(), async.overflow(), errorHandler);
@@ -90,7 +97,7 @@ public class LoggerSystemAutoConfiguration {
 				sinks.add(masked);
 			}
 		});
-		return new LoggerSystemSinks(sinks, queues, errorHandler);
+		return new LoggerSystemSinks(sinks, queues, writeTimes, errorHandler);
 	}
 
 	/**

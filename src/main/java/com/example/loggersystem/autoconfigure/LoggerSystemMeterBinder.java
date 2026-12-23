@@ -1,6 +1,8 @@
 package com.example.loggersystem.autoconfigure;
 
+import java.time.Duration;
 import java.util.Locale;
+import java.util.concurrent.TimeUnit;
 
 import com.example.loggersystem.AsyncSink;
 import com.example.loggersystem.CountingErrorHandler;
@@ -10,6 +12,7 @@ import com.example.loggersystem.LoggerManager;
 import io.micrometer.core.instrument.FunctionCounter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.binder.MeterBinder;
 
 /**
@@ -24,7 +27,12 @@ import io.micrometer.core.instrument.binder.MeterBinder;
  * <li>{@code logger.system.failures}: sink and archive failures, also those the throttle did not print</li>
  * <li>{@code logger.system.async.dropped{sink}}: events the overflow policy dropped</li>
  * <li>{@code logger.system.async.queue.size{sink}} and {@code .capacity{sink}}: how full each queue is</li>
+ * <li>{@code logger.system.write{sink}}: how long one write to the destination takes, as a histogram</li>
  * </ul>
+ *
+ * <p>The write timer is the exception to "read on scrape": a distribution cannot be read from a
+ * counter, so every duration is pushed into the timer. The sinks exist before the registry does, so
+ * the timer subscribes to the sink's {@link WriteTimeListeners} here (Observer).
  *
  * <p>Micrometer keeps only weak references to the objects it reads; the manager and the sinks are
  * held by the Spring context, so they stay readable as long as the app runs.
@@ -69,6 +77,19 @@ final class LoggerSystemMeterBinder implements MeterBinder {
 					.tag("sink", name)
 					.description("Most events the queue can hold")
 					.register(registry);
+		});
+		sinks.writeTimes().forEach((name, times) -> {
+			// Buckets, not percentiles computed here: Prometheus can add buckets up across pods and then
+			// take p99; a p99 per pod cannot be averaged. From 1 µs (a buffered write) to 10 s (a stuck
+			// disk). An app can turn the buckets off with management.metrics.distribution.percentiles-histogram.
+			Timer timer = Timer.builder("logger.system.write")
+					.tag("sink", name)
+					.description("Time to write one event to the sink's destination (file, console)")
+					.publishPercentileHistogram()
+					.minimumExpectedValue(Duration.ofNanos(1_000))
+					.maximumExpectedValue(Duration.ofSeconds(10))
+					.register(registry);
+			times.add(nanos -> timer.record(nanos, TimeUnit.NANOSECONDS));
 		});
 	}
 }

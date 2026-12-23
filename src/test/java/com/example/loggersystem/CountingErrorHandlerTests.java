@@ -3,12 +3,16 @@ package com.example.loggersystem;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.PrintStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 
@@ -46,5 +50,27 @@ class CountingErrorHandlerTests {
 
 		assertEquals(10, handler.failures());
 		assertEquals(3, output.toString(StandardCharsets.UTF_8).lines().filter(line -> line.contains("A log sink failed")).count());
+	}
+
+	@Test
+	void hasNoLastFailureBeforeTheFirstOne() {
+		assertEquals(Optional.empty(), new CountingErrorHandler(failure -> {
+		}).lastFailure());
+	}
+
+	/** For health: not only how many failures, but when the last one happened and what it was. */
+	@Test
+	void remembersTheLastFailure() {
+		var now = new AtomicReference<>(Instant.parse("2026-12-22T10:00:00Z"));
+		var handler = new CountingErrorHandler(failure -> {
+		}, now::get);
+
+		handler.accept(new IllegalStateException("first"));
+		now.set(Instant.parse("2026-12-22T10:05:00Z"));
+		handler.accept(new UncheckedIOException(new IOException("No space left on device")));
+
+		var last = handler.lastFailure().orElseThrow();
+		assertEquals(Instant.parse("2026-12-22T10:05:00Z"), last.at());
+		assertEquals("java.io.UncheckedIOException: java.io.IOException: No space left on device", last.description());
 	}
 }

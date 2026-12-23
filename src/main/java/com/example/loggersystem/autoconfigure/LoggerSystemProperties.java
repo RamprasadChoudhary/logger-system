@@ -43,6 +43,8 @@ import com.example.loggersystem.TextLayout;
  *     enabled: true
  *     capacity: 8192
  *     overflow: discard-below-warn
+ *   health:
+ *     failure-window: 5m              # DEGRADED while a sink failed this recently
  * </pre>
  */
 @ConfigurationProperties("logger-system")
@@ -52,7 +54,8 @@ public record LoggerSystemProperties(
 		@DefaultValue("true") boolean masking,
 		@DefaultValue Console console,
 		@DefaultValue File file,
-		@DefaultValue Async async) {
+		@DefaultValue Async async,
+		@DefaultValue HealthCheck health) {
 
 	public LoggerSystemProperties {
 		Objects.requireNonNull(level, "level");
@@ -103,6 +106,16 @@ public record LoggerSystemProperties(
 				throw new IllegalArgumentException("logger-system.file.total-size-cap must be positive: " + totalSizeCap);
 			}
 			zone = zone != null ? zone : ZoneId.systemDefault();
+		}
+	}
+
+	/** For /actuator/health: how long one failure keeps the logging system DEGRADED. */
+	public record HealthCheck(@DefaultValue("5m") Duration failureWindow) {
+
+		public HealthCheck {
+			if (failureWindow.isZero() || failureWindow.isNegative()) {
+				throw new IllegalArgumentException("logger-system.health.failure-window must be positive: " + failureWindow);
+			}
 		}
 	}
 
